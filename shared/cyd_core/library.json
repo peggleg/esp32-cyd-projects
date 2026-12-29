@@ -1,0 +1,8 @@
+{
+  "name": "cyd_core",
+  "version": "0.1.0",
+  "description": "Shared board, display, provisioning, timezone, HTTP and astronomy helpers for ESP32 CYD firmware projects.",
+  "frameworks": "arduino",
+  "platforms": "espressif32",
+  "build": { "srcDir": "src" }
+}
