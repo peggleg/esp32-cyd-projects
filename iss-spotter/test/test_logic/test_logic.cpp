@@ -31,7 +31,8 @@ void test_finds_visible_passes_with_tracks() {
     TEST_ASSERT_TRUE(p.aos <= p.max);
     TEST_ASSERT_TRUE(p.max <= p.los);
     TEST_ASSERT_TRUE(p.maxEl >= 10.0f && p.maxEl <= 90.0f);
-    TEST_ASSERT_TRUE(p.el[0] >= 0.0f && p.el[kIssTrackPoints - 1] >= 0.0f);
+    // AOS/LOS are horizon crossings; sampling is rounded to whole seconds so allow ~1 degree.
+    TEST_ASSERT_TRUE(p.el[0] >= -1.0f && p.el[kIssTrackPoints - 1] >= -1.0f);
     TEST_ASSERT_TRUE(p.el[kIssTrackPoints / 2] >= p.el[0]);
     if (i > 0) TEST_ASSERT_TRUE(p.aos >= list.passes[i - 1].los);
   }

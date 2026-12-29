@@ -186,11 +186,11 @@ void drawIfNeeded(bool force = false) {
   char key[260];
   char tstr[3][16];
   for (int i = 0; i < 3; ++i) formatTimer(g_model.timers[i].remainingMs, tstr[i], sizeof(tstr[i]));
-  snprintf(key, sizeof(key), "%d|%d|%d|%d|%s|%s|%s|%d%d%d|%s|%d|%d|%s",
+  snprintf(key, sizeof(key), "%d|%d|%d|%d|%s|%s|%s|%d%d%d|%d%d%d",
            static_cast<int>(g_model.screen), g_model.selected, g_model.light ? 1 : 0, g_model.convCat,
            tstr[0], tstr[1], tstr[2], g_model.timers[0].running ? 1 : 0, g_model.timers[1].running ? 1 : 0,
-           g_model.timers[2].running ? 1 : 0, tstr[g_model.selected],
-           g_model.timers[0].finished ? 1 : 0, g_model.timers[1].finished ? 1 : 0, g_model.timers[2].finished ? 1 : 0);
+           g_model.timers[2].running ? 1 : 0, g_model.timers[0].finished ? 1 : 0,
+           g_model.timers[1].finished ? 1 : 0, g_model.timers[2].finished ? 1 : 0);
   // Total-remaining changes (progress bar) and secondary timer state changes need redraws too.
   char key2[300];
   snprintf(key2, sizeof(key2), "%s|%lu|%lu|%lu|%s|%d|%d|%s|%d%d%d", key,
@@ -201,9 +201,9 @@ void drawIfNeeded(bool force = false) {
            g_model.timers[0].finished ? 1 : 0, g_model.timers[1].finished ? 1 : 0,
            g_model.timers[2].finished ? 1 : 0);
   const uint32_t nowMs = millis();
-  const bool runningAny = g_model.timers[0].running || g_model.timers[1].running || g_model.timers[2].running;
-  if (!force && g_drawKey == key2 && !runningAny && nowMs - g_lastDrawMs < 1000) return;
-  if (!force && g_drawKey == key2 && runningAny && nowMs - g_lastDrawMs < 200) return;
+  // Redraw only when something visible changed (the key includes each timer's formatted
+  // remaining time, so running timers update once per second and idle screens stay still).
+  if (!force && g_drawKey == key2) return;
   g_drawKey = key2;
   g_lastDrawMs = nowMs;
   ktui::draw(g_model);

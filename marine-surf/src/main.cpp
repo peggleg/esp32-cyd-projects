@@ -80,7 +80,7 @@ bool fetchAll() {
   }
 
   g_partial = !(marineOk && windOk);
-  g_model.now = now;
+  g_model.now = cyd::clockReady() ? now : 0;
   g_model.loading = false;
   g_model.haveMarine = marineOk;
   g_model.haveData = marineOk || windOk;
@@ -118,13 +118,13 @@ void handleTap() {
 void drawIfNeeded(bool force = false) {
   char key[260];
   snprintf(key, sizeof(key), "%ld|%d|%d|%d|%d|%ld|%.2f|%.2f|%.1f|%.1f|%s|%s",
-           static_cast<long>(g_model.now / 30), g_model.haveData ? 1 : 0, g_model.haveMarine ? 1 : 0,
+           static_cast<long>(g_model.now / 60), g_model.haveData ? 1 : 0, g_model.haveMarine ? 1 : 0,
            g_model.loading ? 1 : 0, g_model.light ? 1 : 0, static_cast<long>(g_model.updatedAt),
            static_cast<double>(g_model.marine.cur.waveH), static_cast<double>(g_model.wind.speedKmh),
            static_cast<double>(g_model.marine.cur.sstC), static_cast<double>(g_model.marine.cur.wavePeriod),
            g_model.message, g_model.marine.dayCount > 0 ? "d" : "-");
   const uint32_t nowMs = millis();
-  if (!force && g_drawKey == key && nowMs - g_lastDrawMs < 30000) return;
+  if (!force && g_drawKey == key) return;
   g_drawKey = key;
   g_lastDrawMs = nowMs;
   marineui::draw(g_model);
@@ -149,13 +149,7 @@ void setup() {
                 WiFi.localIP().toString().c_str(), static_cast<double>(g_lat),
                 static_cast<double>(g_lon), g_tzName);
 
-  marineui::drawBoot("Marine & Surf", "Setting the clock...");
-  const uint32_t clockStart = millis();
-  while (!cyd::clockReady() && millis() - clockStart < 12000) delay(250);
-  Serial.printf("[clock] ready=%d now=%ld\n", cyd::clockReady() ? 1 : 0,
-                static_cast<long>(time(nullptr)));
-
-  g_model.now = time(nullptr);
+  g_model.now = cyd::clockReady() ? time(nullptr) : 0;
   g_model.loading = true;
   marineui::drawBoot("Marine & Surf", "Checking the sea...");
   fetchAll();
@@ -165,7 +159,13 @@ void setup() {
 }
 
 void loop() {
-  g_model.now = time(nullptr);
+  static bool lastClockReady = false;
+  const bool clockNow = cyd::clockReady();
+  if (clockNow != lastClockReady) {
+    lastClockReady = clockNow;
+    Serial.printf("[clock] ready=%d now=%ld\n", clockNow ? 1 : 0, static_cast<long>(time(nullptr)));
+  }
+  g_model.now = clockNow ? time(nullptr) : 0;
   handleTap();
   const uint32_t nowMs = millis();
   const bool ok = g_model.haveData && !g_partial;

@@ -30,6 +30,7 @@ String g_drawKey;
 bool g_havePlan = false;
 
 bool fetchPlan() {
+  if (!cyd::clockReady()) return false;
   char url[420];
   snprintf(url, sizeof(url),
            "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
@@ -43,12 +44,14 @@ bool fetchPlan() {
   if (code != 200) {
     Serial.printf("[sky] fetch failed: %d %s\n", code, err.c_str());
     snprintf(g_model.message, sizeof(g_model.message), "Cloud forecast unavailable - retrying");
+    if (!g_model.haveData) g_model.loading = false;
     return false;
   }
   SkyForecast f;
   if (!parseSkyForecast(body.c_str(), body.length(), f) || !cyd::clockReady()) {
     Serial.println("[sky] parse failed");
     snprintf(g_model.message, sizeof(g_model.message), "Bad forecast response - retrying");
+    if (!g_model.haveData) g_model.loading = false;
     return false;
   }
   NightPlan plan;
@@ -96,14 +99,14 @@ void handleTap() {
 
 void drawIfNeeded(bool force = false) {
   char key[260];
-  snprintf(key, sizeof(key), "%ld|%d|%d|%d|%ld|%d|%.2f|%ld|%ld|%d|%s|%.2f|%s", static_cast<long>(g_model.now / 30),
+  snprintf(key, sizeof(key), "%ld|%d|%d|%d|%ld|%d|%.2f|%ld|%ld|%d|%s|%.2f|%s", static_cast<long>(g_model.now / 60),
            g_model.haveData ? 1 : 0, g_model.loading ? 1 : 0, g_model.light ? 1 : 0,
            static_cast<long>(g_model.updatedAt), g_model.plan.valid ? 1 : 0,
            static_cast<double>(g_model.plan.bestScore), static_cast<long>(g_model.plan.bestStart),
            static_cast<long>(g_model.plan.bestEnd), g_model.plan.barCount, g_model.message,
            static_cast<double>(g_model.plan.moonIllum), g_model.plan.moonPhase);
   const uint32_t nowMs = millis();
-  if (!force && g_drawKey == key && nowMs - g_lastDrawMs < 30000) return;
+  if (!force && g_drawKey == key) return;
   g_drawKey = key;
   g_lastDrawMs = nowMs;
   skyui::draw(g_model);
@@ -130,30 +133,45 @@ void setup() {
 
   skyui::drawBoot("Stargazing Tonight", "Setting the clock...");
   const uint32_t clockStart = millis();
-  while (!cyd::clockReady() && millis() - clockStart < 12000) delay(250);
-  Serial.printf("[clock] ready=%d now=%ld\n", cyd::clockReady() ? 1 : 0,
+  while (!cyd::clockReady() && millis() - clockStart < 15000) delay(250);
+  const bool clockAtBoot = cyd::clockReady();
+  Serial.printf("[clock] ready=%d now=%ld\n", clockAtBoot ? 1 : 0,
                 static_cast<long>(time(nullptr)));
 
-  g_model.now = time(nullptr);
+  g_model.now = clockAtBoot ? time(nullptr) : 0;
   g_model.loading = true;
-  skyui::drawBoot("Stargazing Tonight", "Checking tonight's sky...");
-  fetchPlan();
+  if (clockAtBoot) {
+    skyui::drawBoot("Stargazing Tonight", "Checking tonight's sky...");
+    fetchPlan();
+  }
   g_lastFetchMs = millis();
   drawIfNeeded(true);
   Serial.printf("[boot] done, free heap %u\n", static_cast<unsigned>(ESP.getFreeHeap()));
 }
 
 void loop() {
-  g_model.now = time(nullptr);
+  static bool lastClockReady = cyd::clockReady();
+  const bool clockNow = cyd::clockReady();
+  if (clockNow != lastClockReady) {
+    lastClockReady = clockNow;
+    Serial.printf("[clock] ready=%d now=%ld\n", clockNow ? 1 : 0, static_cast<long>(time(nullptr)));
+    g_drawKey = "";
+    if (clockNow) g_lastFetchMs = 0;
+  }
+  g_model.now = clockNow ? time(nullptr) : 0;
   handleTap();
 
   const uint32_t nowMs = millis();
-  const bool ok = g_model.haveData && g_model.message[0] == 0;
-  const uint32_t interval = ok ? 1800000UL : 60000UL;
-  if (nowMs - g_lastFetchMs >= interval) {
-    g_lastFetchMs = nowMs;
-    Serial.println("[sky] refreshing forecast");
-    fetchPlan();
+  if (clockNow) {
+    const bool ok = g_model.haveData && g_model.message[0] == 0;
+    const uint32_t interval = ok ? 1800000UL : 60000UL;
+    if (g_lastFetchMs == 0 || nowMs - g_lastFetchMs >= interval) {
+      g_lastFetchMs = nowMs;
+      Serial.println("[sky] refreshing forecast");
+      fetchPlan();
+    }
+  } else {
+    g_model.loading = true;
   }
   drawIfNeeded();
   delay(20);

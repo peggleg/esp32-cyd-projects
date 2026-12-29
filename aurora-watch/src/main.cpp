@@ -62,6 +62,7 @@ bool fetchCloud(float& pct) {
 }
 
 bool fetchAll() {
+  if (!cyd::clockReady()) return false;
   const time_t now = time(nullptr);
   String body, err;
   bool kpOk = false, windOk = false, bzOk = false, flareOk = false, cloudOk = false;
@@ -170,14 +171,14 @@ void handleTap() {
 void drawIfNeeded(bool force = false) {
   char key[200];
   snprintf(key, sizeof(key), "%ld|%d|%d|%d|%ld|%.1f|%.0f|%.1f|%s|%s|%.2f|%.2f|%.0f",
-           static_cast<long>(g_model.now / 30), g_model.haveData ? 1 : 0, g_model.loading ? 1 : 0,
+           static_cast<long>(g_model.now / 60), g_model.haveData ? 1 : 0, g_model.loading ? 1 : 0,
            g_model.light ? 1 : 0, static_cast<long>(g_model.updatedAt),
            static_cast<double>(g_model.kp.currentKp), static_cast<double>(g_model.windKms),
            static_cast<double>(g_model.bzNt), g_model.flare, g_model.message,
            static_cast<double>(g_model.cloudPct), static_cast<double>(g_model.sunElevation),
            static_cast<double>(g_model.geomagLat));
   const uint32_t nowMs = millis();
-  if (!force && g_drawKey == key && nowMs - g_lastDrawMs < 30000) return;
+  if (!force && g_drawKey == key) return;
   g_drawKey = key;
   g_lastDrawMs = nowMs;
   auroraui::draw(g_model);
@@ -204,26 +205,36 @@ void setup() {
 
   auroraui::drawBoot("Aurora Watch", "Setting the clock...");
   const uint32_t clockStart = millis();
-  while (!cyd::clockReady() && millis() - clockStart < 12000) delay(250);
-  Serial.printf("[clock] ready=%d now=%ld\n", cyd::clockReady() ? 1 : 0,
+  while (!cyd::clockReady() && millis() - clockStart < 15000) delay(250);
+  const bool clockAtBoot = cyd::clockReady();
+  Serial.printf("[clock] ready=%d now=%ld\n", clockAtBoot ? 1 : 0,
                 static_cast<long>(time(nullptr)));
 
-  g_model.now = time(nullptr);
+  g_model.now = clockAtBoot ? time(nullptr) : 0;
   g_model.loading = true;
-  auroraui::drawBoot("Aurora Watch", "Fetching space weather...");
-  fetchAll();
+  if (clockAtBoot) {
+    auroraui::drawBoot("Aurora Watch", "Fetching space weather...");
+    fetchAll();
+  }
   g_lastFetchMs = millis();
   drawIfNeeded(true);
   Serial.printf("[boot] done, free heap %u\n", static_cast<unsigned>(ESP.getFreeHeap()));
 }
 
 void loop() {
-  g_model.now = time(nullptr);
+  static bool lastClockReady = cyd::clockReady();
+  const bool clockNow = cyd::clockReady();
+  if (clockNow != lastClockReady) {
+    lastClockReady = clockNow;
+    Serial.printf("[clock] ready=%d now=%ld\n", clockNow ? 1 : 0, static_cast<long>(time(nullptr)));
+    g_drawKey = "";
+    if (clockNow) g_lastFetchMs = 0;
+  }
+  g_model.now = clockNow ? time(nullptr) : 0;
   handleTap();
 
   const uint32_t nowMs = millis();
-  const uint32_t interval = g_model.haveData && !g_partial ? 600000UL : 60000UL;
-  if (nowMs - g_lastFetchMs >= interval) {
+  if (clockNow && (g_lastFetchMs == 0 || nowMs - g_lastFetchMs >= (g_model.haveData && !g_partial ? 600000UL : 60000UL))) {
     g_lastFetchMs = nowMs;
     Serial.println("[noaa] refreshing space weather");
     fetchAll();

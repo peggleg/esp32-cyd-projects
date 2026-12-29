@@ -235,7 +235,7 @@ void handleTap() {
 
 void drawIfNeeded(bool force = false) {
   char key[220];
-  snprintf(key, sizeof(key), "%ld|%d|%d|%d|%d|%ld|%d|%d|%s", static_cast<long>(g_model.now / 20),
+  snprintf(key, sizeof(key), "%ld|%d|%d|%d|%d|%ld|%d|%d|%s", static_cast<long>(g_model.now / 60),
            g_model.haveClock ? 1 : 0, g_model.light ? 1 : 0, g_model.sched.count,
            g_model.next.index, static_cast<long>(g_model.next.due), g_model.next.overdue ? 1 : 0,
            g_model.todayCount, g_model.message);
@@ -245,7 +245,7 @@ void drawIfNeeded(bool force = false) {
     if (strlen(key) + strlen(part) + 1 < sizeof(key)) strcat(key, part);
   }
   const uint32_t nowMs = millis();
-  if (!force && g_drawKey == key && nowMs - g_lastDrawMs < 30000) return;
+  if (!force && g_drawKey == key) return;
   g_drawKey = key;
   g_lastDrawMs = nowMs;
   medui::draw(g_model);

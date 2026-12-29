@@ -130,11 +130,11 @@ void handleTap() {
 
 void drawIfNeeded(bool force = false) {
   char key[160];
-  snprintf(key, sizeof(key), "%ld|%d|%d|%d|%ld|%s", static_cast<long>(g_model.now / 30),
+  snprintf(key, sizeof(key), "%ld|%d|%d|%d|%ld|%s", static_cast<long>(g_model.now / 60),
            g_model.passes.count, g_model.haveTle ? 1 : 0, g_model.light ? 1 : 0,
            static_cast<long>(g_model.tleAt), g_model.message);
   const uint32_t nowMs = millis();
-  if (!force && g_drawKey == key && nowMs - g_lastDrawMs < 30000) return;
+  if (!force && g_drawKey == key) return;
   g_drawKey = key;
   g_lastDrawMs = nowMs;
   issui::draw(g_model);
@@ -163,7 +163,7 @@ void setup() {
 
   issui::drawBoot("ISS Spotter", "Setting the clock...");
   const uint32_t clockStart = millis();
-  while (!cyd::clockReady() && millis() - clockStart < 12000) delay(250);
+  while (!cyd::clockReady() && millis() - clockStart < 15000) delay(250);
   Serial.printf("[clock] ready=%d now=%ld\n", cyd::clockReady() ? 1 : 0,
                 static_cast<long>(time(nullptr)));
 
@@ -186,17 +186,27 @@ void setup() {
     }
   }
   g_lastTleTryMs = millis();
-  g_model.now = time(nullptr);
+  const bool haveClockAtBoot = cyd::clockReady();
+  g_model.now = haveClockAtBoot ? time(nullptr) : 0;
+  g_model.loading = !haveClockAtBoot || g_model.passes.count == 0;
+  if (!haveClockAtBoot) snprintf(g_model.message, sizeof(g_model.message), "Waiting for network time...");
   drawIfNeeded(true);
   Serial.printf("[boot] done, free heap %u\n", static_cast<unsigned>(ESP.getFreeHeap()));
 }
 
 void loop() {
-  g_model.now = time(nullptr);
+  static bool lastClockReady = cyd::clockReady();
+  const bool haveClock = cyd::clockReady();
+  if (haveClock != lastClockReady) {
+    lastClockReady = haveClock;
+    Serial.printf("[clock] ready=%d now=%ld\n", haveClock ? 1 : 0, static_cast<long>(time(nullptr)));
+    g_drawKey = "";
+    if (haveClock) g_lastPredict = 0;
+  }
+  g_model.now = haveClock ? time(nullptr) : 0;
   handleTap();
 
   const uint32_t nowMs = millis();
-  const bool haveClock = cyd::clockReady();
   const bool tleDue =
       haveClock && (g_tleAt == 0 || g_model.now - g_tleAt >= 6 * 3600 || !g_line1[0]);
   if (tleDue && nowMs - g_lastTleTryMs >= 60000) {
@@ -209,7 +219,9 @@ void loop() {
   }
 
   if (haveClock && (g_lastPredict == 0 || g_model.now - g_lastPredict >= 600)) {
-    predictNow(g_lastPredict == 0);
+    const bool first = g_lastPredict == 0;
+    g_model.message[0] = 0;
+    predictNow(first);
     g_drawKey = "";
   }
 

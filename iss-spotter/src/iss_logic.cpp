@@ -36,7 +36,9 @@ bool predictIssPasses(const char* line1, const char* line2, float lat, float lon
 
   const time_t windowStart = startUtc - 15 * 60;
   const time_t windowEnd = startUtc + static_cast<time_t>(hoursAhead) * 3600;
-  if (!sat.initpredpoint(static_cast<unsigned long>(windowStart), minElDeg)) {
+  // startelevation only sets the search offset; the real minimum elevation is passed to
+  // nextpass() below (passing minElDeg in both places would double the threshold).
+  if (!sat.initpredpoint(static_cast<unsigned long>(windowStart), 0.0)) {
     if (elapsedMs) *elapsedMs = nowMs() - t0;
     return false;
   }
