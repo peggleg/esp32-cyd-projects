@@ -1,0 +1,8 @@
+{
+  "name": "astro",
+  "version": "0.1.0",
+  "description": "Sun and moon position, rise/set and twilight maths.",
+  "frameworks": "*",
+  "platforms": "*",
+  "build": { "srcDir": "src" }
+}
