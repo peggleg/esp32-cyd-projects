@@ -1,0 +1,306 @@
+// Medication Reminder - ESP32-024 (2.4" CYD)
+// Offline dose reminders with a phone setup portal; keeps time via NTP and the local zone
+// from the home coordinates. Reminder only - not a medical device.
+#include <Arduino.h>
+#include <Preferences.h>
+#include <TFT_eSPI.h>
+#include <WiFi.h>
+#include <time.h>
+
+#include <cstdio>
+#include <cstring>
+
+#include "cyd_core.h"
+#include "med_logic.h"
+#include "provisioning.h"
+#include "ui.h"
+
+namespace {
+
+TFT_eSPI tft = TFT_eSPI();
+medui::Model g_model;
+PortalSpec g_portal{"CYD-Meds", "cyd-meds", "CYD Med Reminder"};
+
+float g_lat = 0.0f;
+float g_lon = -0.8130f;
+char g_tzName[40] = "UTC";
+
+Schedule g_sched;
+uint32_t g_statusDay[kMaxReminders] = {0};
+uint8_t g_statusVal[kMaxReminders] = {0};
+uint32_t g_lastDrawMs = 0;
+String g_drawKey;
+char g_serialLine[260];
+size_t g_serialLen = 0;
+
+void loadSchedule() {
+  Preferences prefs;
+  if (!prefs.begin("cyd", true)) return;
+  const String text = prefs.getString("medsched", "");
+  prefs.end();
+  if (text.length() > 0) {
+    Schedule s;
+    if (parseSchedule(text.c_str(), s)) g_sched = s;
+  }
+}
+
+void saveScheduleText(const String& text) {
+  Preferences prefs;
+  if (!prefs.begin("cyd", false)) return;
+  prefs.putString("medsched", text);
+  prefs.end();
+}
+
+void loadTaken() {
+  Preferences prefs;
+  if (!prefs.begin("cyd", true)) return;
+  for (int i = 0; i < kMaxReminders; ++i) {
+    char key[8];
+    snprintf(key, sizeof(key), "md%d", i);
+    const uint32_t v = prefs.getUInt(key, 0);
+    g_statusDay[i] = v >> 2;
+    g_statusVal[i] = static_cast<uint8_t>(v & 3u);
+  }
+  prefs.end();
+}
+
+void saveTaken(int i) {
+  if (i < 0 || i >= kMaxReminders) return;
+  Preferences prefs;
+  if (!prefs.begin("cyd", false)) return;
+  char key[8];
+  snprintf(key, sizeof(key), "md%d", i);
+  prefs.putUInt(key, (g_statusDay[i] << 2) | (g_statusVal[i] & 3u));
+  prefs.end();
+}
+
+int32_t todayKey() {
+  const time_t now = time(nullptr);
+  struct tm tm;
+#ifdef _WIN32
+  localtime_s(&tm, &now);
+#else
+  localtime_r(&now, &tm);
+#endif
+  return localDayKey(tm);
+}
+
+void markStatus(int idx, uint8_t status) {
+  if (idx < 0 || idx >= kMaxReminders || idx >= g_sched.count) return;
+  g_statusDay[idx] = static_cast<uint32_t>(todayKey());
+  g_statusVal[idx] = status;
+  saveTaken(idx);
+  Serial.printf("[med] %s: %s\n", g_sched.items[idx].name, status == 1 ? "taken" : "skipped");
+}
+
+void refreshModel() {
+  g_model.light = cyd::isLight();
+  g_model.now = time(nullptr);
+  g_model.haveClock = cyd::clockReady();
+  g_model.sched = g_sched;
+  for (int i = 0; i < kMaxReminders; ++i) {
+    g_model.statusDay[i] = g_statusDay[i];
+    g_model.statusVal[i] = g_statusVal[i];
+  }
+  g_model.next = NextDose{};
+  g_model.todayCount = 0;
+  if (g_model.haveClock) {
+    g_model.next = nextDose(g_sched, g_model.now, g_statusDay, g_statusVal);
+    g_model.todayCount = todaysDoses(g_sched, g_model.now, g_model.todayIdx, kMaxReminders);
+  }
+}
+
+void showPortal(const char* apName, const char* ip) {
+  Serial.printf("[portal] AP '%s' at %s\n", apName ? apName : "?", ip ? ip : "?");
+  medui::drawPortal(apName, ip);
+}
+
+void applyPortalSchedule(const char* text) {
+  Schedule tmp;
+  const bool empty = !text || !*text;
+  if (!empty && !parseSchedule(text, tmp)) {
+    Serial.printf("[med] schedule text not understood: %s\n", text ? text : "");
+    snprintf(g_model.message, sizeof(g_model.message), "Schedule not understood - unchanged");
+    return;
+  }
+  g_sched = empty ? Schedule{} : tmp;
+  saveScheduleText(text ? text : "");
+  Serial.printf("[med] schedule saved: %d reminder(s)\n", g_sched.count);
+  g_model.message[0] = 0;
+}
+
+bool openSetup() {
+  g_model.message[0] = 0;
+  const bool ok = reopenSetupPortal(g_portal, showPortal, 180);
+  float lat = 0.0f, lon = 0.0f;
+  if (loadLocation(lat, lon)) {
+    g_lat = lat;
+    g_lon = lon;
+    snprintf(g_tzName, sizeof(g_tzName), "%s", cyd::applyTimezone(g_lat, g_lon));
+  }
+  loadSchedule();
+  refreshModel();
+  Serial.printf("[setup] portal closed (ok=%d), %d reminder(s)\n", ok ? 1 : 0, g_sched.count);
+  g_drawKey = "";
+  return ok;
+}
+
+void processSerialLine(const char* line) {
+  if (strncmp(line, "schedule ", 9) == 0) {
+    applyPortalSchedule(line + 9);
+    refreshModel();
+    g_drawKey = "";
+  } else if (strncmp(line, "taken ", 6) == 0 || strncmp(line, "skip ", 5) == 0) {
+    const bool isTaken = line[0] == 't';
+    const int n = atoi(isTaken ? line + 6 : line + 5);
+    const int idx = n - 1;
+    if (idx >= 0 && idx < g_sched.count) {
+      markStatus(idx, isTaken ? 1 : 2);
+      refreshModel();
+      g_drawKey = "";
+    }
+  } else if (strcmp(line, "schedule") == 0) {
+    char buf[240] = "";
+    formatSchedule(g_sched, buf, sizeof(buf));
+    Serial.printf("[med] schedule: %s\n", buf[0] ? buf : "(empty)");
+    for (int i = 0; i < g_sched.count; ++i) {
+      char days[24];
+      daysLabel(g_sched.items[i].days, days, sizeof(days));
+      Serial.printf("[med] #%d %s %02u:%02u %s\n", i + 1, g_sched.items[i].name,
+                    g_sched.items[i].hour, g_sched.items[i].minute, days);
+    }
+  }
+}
+
+void pollSerial() {
+  while (Serial.available() > 0) {
+    const char c = static_cast<char>(Serial.read());
+    if (c == '\r') continue;
+    if (c == '\n') {
+      g_serialLine[g_serialLen] = 0;
+      if (g_serialLen > 0) processSerialLine(g_serialLine);
+      g_serialLen = 0;
+    } else if (g_serialLen + 1 < sizeof(g_serialLine)) {
+      g_serialLine[g_serialLen++] = c;
+    }
+  }
+}
+
+void handleTap() {
+  int x = 0, y = 0;
+  if (!cyd::tap(x, y)) return;
+  refreshModel();
+  if (medui::themeHit(x, y)) {
+    cyd::setLight(!cyd::isLight());
+    cyd::suppressTouch(240);
+    refreshModel();
+    g_drawKey = "";
+    return;
+  }
+  if (medui::setupHit(x, y)) {
+    cyd::suppressTouch(240);
+    openSetup();
+    return;
+  }
+  if (!g_model.haveClock || g_sched.count == 0) return;
+  if (g_model.next.index >= 0 && g_model.next.today) {
+    if (medui::takenHit(x, y)) {
+      markStatus(g_model.next.index, 1);
+      cyd::suppressTouch(240);
+      refreshModel();
+      g_drawKey = "";
+      return;
+    }
+    if (g_model.next.overdue && medui::skipHit(x, y)) {
+      markStatus(g_model.next.index, 2);
+      cyd::suppressTouch(240);
+      refreshModel();
+      g_drawKey = "";
+      return;
+    }
+  }
+  const int row = medui::todayRowHit(x, y);
+  if (row >= 0 && row < g_model.todayCount && row < 4) {
+    const int ri = g_model.todayIdx[row];
+    const int32_t key = todayKey();
+    const uint8_t st = g_model.statusDay[ri] == static_cast<uint32_t>(key) ? g_model.statusVal[ri] : 0;
+    if (st == 0) {
+      markStatus(ri, 1);
+      cyd::suppressTouch(240);
+      refreshModel();
+      g_drawKey = "";
+    }
+  }
+}
+
+void drawIfNeeded(bool force = false) {
+  char key[220];
+  snprintf(key, sizeof(key), "%ld|%d|%d|%d|%d|%ld|%d|%d|%s", static_cast<long>(g_model.now / 20),
+           g_model.haveClock ? 1 : 0, g_model.light ? 1 : 0, g_model.sched.count,
+           g_model.next.index, static_cast<long>(g_model.next.due), g_model.next.overdue ? 1 : 0,
+           g_model.todayCount, g_model.message);
+  for (int i = 0; i < kMaxReminders; ++i) {
+    char part[24];
+    snprintf(part, sizeof(part), "|%u:%u", g_model.statusDay[i], g_model.statusVal[i]);
+    if (strlen(key) + strlen(part) + 1 < sizeof(key)) strcat(key, part);
+  }
+  const uint32_t nowMs = millis();
+  if (!force && g_drawKey == key && nowMs - g_lastDrawMs < 30000) return;
+  g_drawKey = key;
+  g_lastDrawMs = nowMs;
+  medui::draw(g_model);
+}
+
+}  // namespace
+
+void setup() {
+  Serial.begin(115200);
+  delay(150);
+  Serial.println("\n[boot] Medication Reminder (2.4 CYD)");
+
+  cyd::initDisplay(&tft, false);
+  medui::begin(&tft);
+  g_portal.extraLabel = "Reminders (Name HH:MM daily; ...)";
+  g_portal.extraLength = 240;
+  g_portal.loadExtra = [](String& out) {
+    char buf[240] = "";
+    if (formatSchedule(g_sched, buf, sizeof(buf))) out = buf;
+    else out = "";
+  };
+  g_portal.saveExtra = [](const char* text) { applyPortalSchedule(text); };
+
+  loadSchedule();
+  loadTaken();
+  refreshModel();
+  medui::drawBoot("Med Reminder", "Connecting to Wi-Fi...");
+
+  ensureProvisioned(g_portal, showPortal);
+  if (!loadLocation(g_lat, g_lon)) Serial.println("[boot] location missing after provisioning");
+  snprintf(g_tzName, sizeof(g_tzName), "%s", cyd::applyTimezone(g_lat, g_lon));
+  Serial.printf("[wifi] connected, ip %s, home %.5f, %.5f, tz %s\n",
+                WiFi.localIP().toString().c_str(), static_cast<double>(g_lat),
+                static_cast<double>(g_lon), g_tzName);
+  // A schedule submitted during initial provisioning was saved by the portal callback.
+  loadSchedule();
+
+  medui::drawBoot("Med Reminder", "Setting the clock...");
+  const uint32_t clockStart = millis();
+  while (!cyd::clockReady() && millis() - clockStart < 12000) delay(250);
+  Serial.printf("[clock] ready=%d now=%ld\n", cyd::clockReady() ? 1 : 0,
+                static_cast<long>(time(nullptr)));
+
+  refreshModel();
+  drawIfNeeded(true);
+  Serial.printf("[med] loaded %d reminder(s), free heap %u\n", g_sched.count,
+                static_cast<unsigned>(ESP.getFreeHeap()));
+}
+
+void loop() {
+  pollSerial();
+  handleTap();
+  const bool wasClock = g_model.haveClock;
+  refreshModel();
+  if (wasClock != g_model.haveClock) g_drawKey = "";
+  drawIfNeeded();
+  delay(20);
+}
