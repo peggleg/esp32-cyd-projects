@@ -11,6 +11,7 @@ namespace ktui {
 constexpr int W = 320;
 constexpr int H = 240;
 constexpr int THEME_X = 272, THEME_Y = 3, THEME_W = 42, THEME_H = 18;
+constexpr int CAL_X = 176, CAL_Y = 3, CAL_W = 34, CAL_H = 18;
 
 enum class Screen { Home, Timer, Converter, Custom };
 
@@ -36,6 +37,7 @@ void begin(TFT_eSPI* display);
 void draw(const Model& m);
 
 bool themeHit(int x, int y);
+bool calHit(int x, int y);
 bool backHit(int x, int y);
 bool homeConvHit(int x, int y);
 int homeCardHit(int x, int y);

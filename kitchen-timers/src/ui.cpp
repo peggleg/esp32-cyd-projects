@@ -14,7 +14,7 @@ namespace {
 TFT_eSPI* g_tft = nullptr;
 
 constexpr int BACK_X = 6, BACK_Y = 2, BACK_W = 74, BACK_H = 20;
-constexpr int HOME_CONV_X = 198, HOME_CONV_Y = 3, HOME_CONV_W = 66, HOME_CONV_H = 18;
+constexpr int HOME_CONV_X = 214, HOME_CONV_Y = 3, HOME_CONV_W = 48, HOME_CONV_H = 18;
 
 void text(const char* s, int x, int y, uint8_t font, uint16_t color, uint8_t datum = TL_DATUM) {
   g_tft->setTextFont(font);
@@ -114,11 +114,19 @@ void drawTopBar(const char* title) {
   text(title, 8, 5, 2, p.label);
 }
 
+void drawCalChip() {
+  const Palette& p = palette();
+  g_tft->fillRoundRect(CAL_X, CAL_Y, CAL_W, CAL_H, 6, p.btn);
+  g_tft->drawRoundRect(CAL_X, CAL_Y, CAL_W, CAL_H, 6, p.btnLine);
+  text("CAL", CAL_X + CAL_W / 2, CAL_Y + 5, 1, p.label, TC_DATUM);
+}
+
 void drawBackTitle(const char* title, const char* backLabel) {
   drawTopBar("");
   const Palette& p = palette();
   pill(BACK_X, BACK_Y, BACK_W, BACK_H, backLabel, p.btn, p.btnLine, p.label, 2);
   text(title, 92, 5, 2, p.label);
+  drawCalChip();
 }
 
 void drawThemeChip(const Model& m) {
@@ -148,6 +156,7 @@ void drawHome(const Model& m) {
   const char* title = "KITCHEN TIMERS";
   drawTopBar(title);
   drawThemeChip(m);
+  drawCalChip();
   pill(HOME_CONV_X, HOME_CONV_Y, HOME_CONV_W, HOME_CONV_H, "CONVERT", p.btn, p.btnLine, p.label, 1);
 
   for (int i = 0; i < 3; ++i) {
@@ -226,9 +235,7 @@ void drawTimer(const Model& m) {
 
 void drawCustom(const Model& m) {
   const Palette& p = palette();
-  char buf[32];
-  snprintf(buf, sizeof(buf), "TIMER %d - ADD TIME", m.selected + 1);
-  drawBackTitle(buf, "< BACK");
+  drawBackTitle("CUSTOM TIME", "< BACK");
   drawThemeChip(m);
 
   g_tft->fillRoundRect(8, 28, W - 16, 46, 10, p.card);
@@ -280,6 +287,9 @@ void begin(TFT_eSPI* display) { g_tft = display; }
 
 bool themeHit(int x, int y) {
   return x >= THEME_X && x < THEME_X + THEME_W && y >= THEME_Y && y < THEME_Y + THEME_H;
+}
+bool calHit(int x, int y) {
+  return x >= CAL_X && x < CAL_X + CAL_W && y >= CAL_Y && y < CAL_Y + CAL_H;
 }
 bool backHit(int x, int y) { return x >= BACK_X && x < BACK_X + BACK_W && y >= BACK_Y && y < BACK_Y + BACK_H; }
 bool homeConvHit(int x, int y) {

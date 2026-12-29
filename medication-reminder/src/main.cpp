@@ -115,6 +115,133 @@ void showPortal(const char* apName, const char* ip) {
   medui::drawPortal(apName, ip);
 }
 
+bool parseTimeStrings(const String& text, uint8_t& hour, uint8_t& minute) {
+  const char* s = text.c_str();
+  char* end = nullptr;
+  const long h = strtol(s, &end, 10);
+  if (end == s || *end != ':') return false;
+  const char* mStart = end + 1;
+  const long m = strtol(mStart, &end, 10);
+  if (end == mStart) return false;
+  while (*end == ' ') ++end;
+  if (*end != 0) return false;
+  if (h < 0 || h > 23 || m < 0 || m > 59) return false;
+  hour = static_cast<uint8_t>(h);
+  minute = static_cast<uint8_t>(m);
+  return true;
+}
+
+String daysToken(uint8_t days) {
+  if (days == 0x7F) return "daily";
+  if (days == 0x1F) return "weekdays";
+  if (days == 0x60) return "weekends";
+  char mask[8];
+  for (int d = 0; d < 7; ++d) mask[d] = (days & (1u << d)) ? "MTWTFSS"[d] : '-';
+  mask[7] = 0;
+  return String(mask);
+}
+
+void applyPortalFields(const std::vector<String>& values) {
+  if (values.size() < static_cast<size_t>(kMaxReminders) * 3) return;
+  Schedule tmp;
+  for (int i = 0; i < kMaxReminders; ++i) {
+    String name = values[static_cast<size_t>(i) * 3];
+    String time = values[static_cast<size_t>(i) * 3 + 1];
+    String days = values[static_cast<size_t>(i) * 3 + 2];
+    name.trim();
+    time.trim();
+    days.trim();
+    if (name.length() == 0 && time.length() == 0 && days.length() == 0) continue;
+    if (name.length() == 0 || time.length() == 0 || days.length() == 0) {
+      snprintf(g_model.message, sizeof(g_model.message), "Medication %d needs name, time and days", i + 1);
+      Serial.printf("[med] portal rejected: slot %d incomplete\n", i + 1);
+      return;
+    }
+    uint8_t hour = 0, minute = 0;
+    if (!parseTimeStrings(time, hour, minute)) {
+      snprintf(g_model.message, sizeof(g_model.message), "Medication %d: time must be HH:MM", i + 1);
+      Serial.printf("[med] portal rejected: slot %d bad time '%s'\n", i + 1, time.c_str());
+      return;
+    }
+    const uint8_t mask = daysFromToken(days.c_str());
+    if (mask == 0) {
+      snprintf(g_model.message, sizeof(g_model.message), "Medication %d: days not recognised", i + 1);
+      Serial.printf("[med] portal rejected: slot %d bad days '%s'\n", i + 1, days.c_str());
+      return;
+    }
+    if (name.length() >= kReminderNameLen) {
+      snprintf(g_model.message, sizeof(g_model.message), "Medication %d name is too long (max 21)", i + 1);
+      Serial.printf("[med] portal rejected: slot %d name too long\n", i + 1);
+      return;
+    }
+    if (tmp.count >= kMaxReminders) {
+      snprintf(g_model.message, sizeof(g_model.message), "Too many medications (max %d)", kMaxReminders);
+      return;
+    }
+    Reminder& r = tmp.items[tmp.count++];
+    r = Reminder{};
+    snprintf(r.name, sizeof(r.name), "%s", name.c_str());
+    r.hour = hour;
+    r.minute = minute;
+    r.days = mask;
+    r.enabled = true;
+  }
+  g_sched = tmp;
+  char text[240] = "";
+  formatSchedule(g_sched, text, sizeof(text));
+  saveScheduleText(text);
+  Serial.printf("[med] portal schedule saved: %d reminder(s)\n", g_sched.count);
+  g_model.message[0] = 0;
+}
+
+void buildPortalFields() {
+  g_portal.fields.clear();
+  g_portal.fields.reserve(static_cast<size_t>(kMaxReminders) * 3);
+  for (int i = 0; i < kMaxReminders; ++i) {
+    char label[72];
+    char id[16];
+    PortalField nameField;
+    snprintf(id, sizeof(id), "med%dn", i + 1);
+    snprintf(label, sizeof(label), "Medication %d name (leave blank if unused)", i + 1);
+    nameField.id = id;
+    nameField.label = label;
+    nameField.length = kReminderNameLen;
+    nameField.load = [i](String& out) {
+      out = i < g_sched.count ? String(g_sched.items[i].name) : String("");
+    };
+    g_portal.fields.push_back(nameField);
+
+    PortalField timeField;
+    snprintf(id, sizeof(id), "med%dt", i + 1);
+    snprintf(label, sizeof(label), "Medication %d time (HH:MM, 24-hour)", i + 1);
+    timeField.id = id;
+    timeField.label = label;
+    timeField.length = 8;
+    timeField.load = [i](String& out) {
+      if (i < g_sched.count) {
+        char buf[8];
+        snprintf(buf, sizeof(buf), "%02u:%02u", g_sched.items[i].hour, g_sched.items[i].minute);
+        out = buf;
+      } else {
+        out = "";
+      }
+    };
+    g_portal.fields.push_back(timeField);
+
+    PortalField daysField;
+    snprintf(id, sizeof(id), "med%dd", i + 1);
+    snprintf(label, sizeof(label), "Medication %d days (daily, weekdays, weekends or MTWTFSS)", i + 1);
+    daysField.id = id;
+    daysField.label = label;
+    daysField.length = 12;
+    daysField.load = [i](String& out) {
+      out = i < g_sched.count ? daysToken(g_sched.items[i].days) : String("");
+    };
+    g_portal.fields.push_back(daysField);
+  }
+  g_portal.saveFields = [](const std::vector<String>& values) { applyPortalFields(values); };
+}
+
 void applyPortalSchedule(const char* text) {
   Schedule tmp;
   const bool empty = !text || !*text;
@@ -190,6 +317,13 @@ void handleTap() {
   int x = 0, y = 0;
   if (!cyd::tap(x, y)) return;
   refreshModel();
+  if (medui::calHit(x, y)) {
+    cyd::recalibrateTouch();
+    cyd::suppressTouch(350);
+    refreshModel();
+    g_drawKey = "";
+    return;
+  }
   if (medui::themeHit(x, y)) {
     cyd::setLight(!cyd::isLight());
     cyd::suppressTouch(240);
@@ -260,16 +394,8 @@ void setup() {
 
   cyd::initDisplay(&tft, false);
   medui::begin(&tft);
-  g_portal.extraLabel = "Reminders (Name HH:MM daily; ...)";
-  g_portal.extraLength = 240;
-  g_portal.loadExtra = [](String& out) {
-    char buf[240] = "";
-    if (formatSchedule(g_sched, buf, sizeof(buf))) out = buf;
-    else out = "";
-  };
-  g_portal.saveExtra = [](const char* text) { applyPortalSchedule(text); };
-
   loadSchedule();
+  buildPortalFields();
   loadTaken();
   refreshModel();
   medui::drawBoot("Med Reminder", "Connecting to Wi-Fi...");

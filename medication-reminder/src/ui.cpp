@@ -82,6 +82,15 @@ void begin(TFT_eSPI* display) { g_tft = display; }
 bool themeHit(int x, int y) {
   return x >= THEME_X && x < THEME_X + THEME_W && y >= THEME_Y && y < THEME_Y + THEME_H;
 }
+bool calHit(int x, int y) {
+  return x >= CAL_X && x < CAL_X + CAL_W && y >= CAL_Y && y < CAL_Y + CAL_H;
+}
+void drawCalChip() {
+  const Palette& p = palette();
+  g_tft->fillRoundRect(CAL_X, CAL_Y, CAL_W, CAL_H, 6, p.btn);
+  g_tft->drawRoundRect(CAL_X, CAL_Y, CAL_W, CAL_H, 6, p.btnLine);
+  text("CAL", CAL_X + CAL_W / 2, CAL_Y + 5, 1, p.label, TC_DATUM);
+}
 bool setupHit(int x, int y) {
   return x >= SETUP_X && x < SETUP_X + SETUP_W && y >= SETUP_Y && y < SETUP_Y + SETUP_H;
 }
@@ -121,9 +130,9 @@ void drawPortal(const char* apName, const char* ip) {
   text("2. Open", 16, 112, 2, p.dim);
   text(ip ? ip : "192.168.4.1", 70, 110, 4, p.ink);
   text("3. Enter Wi-Fi, home latitude/longitude", 16, 146, 2, p.ink);
-  text("and the Reminders field:", 16, 164, 2, p.ink);
-  text("Metformin 08:00 daily;", 16, 186, 2, p.dim);
-  text("Vitamin D 12:30 weekdays", 16, 202, 2, p.dim);
+  text("and up to 8 medications (name, time, days):", 16, 164, 2, p.ink);
+  text("e.g. Metformin / 08:00 / daily", 16, 186, 2, p.dim);
+  text("Blank rows are ignored.", 16, 202, 2, p.dim);
   text("Reminder only - not a medical device.", 16, 224, 1, p.faint);
 }
 
@@ -143,6 +152,7 @@ void draw(const Model& m) {
   g_tft->fillRoundRect(THEME_X, THEME_Y, THEME_W, THEME_H, 6, p.btn);
   g_tft->drawRoundRect(THEME_X, THEME_Y, THEME_W, THEME_H, 6, p.btnLine);
   text(m.light ? "DARK" : "LIGHT", THEME_X + THEME_W / 2, THEME_Y + 5, 1, p.label, TC_DATUM);
+  drawCalChip();
 
   const int cardX = 8, cardW = W - 16;
 

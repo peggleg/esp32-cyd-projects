@@ -38,17 +38,6 @@ bool portalPass(const PortalSpec& spec, const PortalScreenFn& showPortalScreen, 
     snprintf(lonBuf, sizeof(lonBuf), "%.5f", lon);
   }
 
-  char extraBuf[260] = {0};
-  if (spec.extraLabel && spec.extraLength > 0) {
-    String loaded;
-    if (spec.loadExtra) spec.loadExtra(loaded);
-    snprintf(extraBuf, sizeof(extraBuf), "%s", loaded.c_str());
-    const int maxLen = spec.extraLength < static_cast<int>(sizeof(extraBuf)) - 1
-                           ? spec.extraLength
-                           : static_cast<int>(sizeof(extraBuf)) - 1;
-    extraBuf[maxLen] = 0;
-  }
-
   WiFiManager wm;
   wm.setDebugOutput(false);
   wm.setTitle(spec.title ? spec.title : "CYD setup");
@@ -61,10 +50,16 @@ bool portalPass(const PortalSpec& spec, const PortalScreenFn& showPortalScreen, 
   wm.addParameter(&pLat);
   wm.addParameter(&pLon);
 
-  WiFiManagerParameter* pExtra = nullptr;
-  if (spec.extraLabel && spec.extraLength > 0) {
-    pExtra = new WiFiManagerParameter("extra", spec.extraLabel, extraBuf, spec.extraLength);
-    wm.addParameter(pExtra);
+  // Project-specific fields (WiFiManagerParameter stores pointers to id/label, so keep the
+  // strings alive in spec.fields while the portal runs).
+  std::vector<WiFiManagerParameter*> params;
+  params.reserve(spec.fields.size());
+  for (const PortalField& f : spec.fields) {
+    String def;
+    if (f.load) f.load(def);
+    auto* p = new WiFiManagerParameter(f.id.c_str(), f.label.c_str(), def.c_str(), f.length);
+    wm.addParameter(p);
+    params.push_back(p);
   }
 
   wm.setAPCallback([&showPortalScreen, &spec](WiFiManager*) {
@@ -73,12 +68,17 @@ bool portalPass(const PortalSpec& spec, const PortalScreenFn& showPortalScreen, 
   wm.setSaveParamsCallback([&]() {
     float a = 0.0f, b = 0.0f;
     if (validLocationStrings(pLat.getValue(), pLon.getValue(), a, b)) saveLocation(a, b);
-    if (pExtra && spec.saveExtra) spec.saveExtra(pExtra->getValue());
+    if (spec.saveFields) {
+      std::vector<String> values;
+      values.reserve(params.size());
+      for (WiFiManagerParameter* p : params) values.push_back(String(p->getValue()));
+      spec.saveFields(values);
+    }
   });
 
   const bool connected = forced ? wm.startConfigPortal(spec.apName, nullptr)
                                 : wm.autoConnect(spec.apName, nullptr);
-  if (pExtra) delete pExtra;
+  for (WiFiManagerParameter* p : params) delete p;
   Serial.printf("[wifi] portal (%s) -> connected=%d, ip %s\n", forced ? "forced" : "auto",
                 connected ? 1 : 0, WiFi.localIP().toString().c_str());
   return connected && WiFi.status() == WL_CONNECTED;

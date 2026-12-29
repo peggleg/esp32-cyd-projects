@@ -89,6 +89,12 @@ void showPortal(const char* apName, const char* ip) {
 void handleTap() {
   int x = 0, y = 0;
   if (!cyd::tap(x, y)) return;
+  if (skyui::calHit(x, y)) {
+    cyd::recalibrateTouch();
+    cyd::suppressTouch(350);
+    g_drawKey = "";
+    return;
+  }
   if (skyui::themeHit(x, y)) {
     cyd::setLight(!cyd::isLight());
     g_model.light = cyd::isLight();

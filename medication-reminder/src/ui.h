@@ -11,6 +11,7 @@ namespace medui {
 constexpr int W = 320;
 constexpr int H = 240;
 constexpr int THEME_X = 272, THEME_Y = 3, THEME_W = 42, THEME_H = 18;
+constexpr int CAL_X = 176, CAL_Y = 3, CAL_W = 34, CAL_H = 18;
 constexpr int SETUP_X = 8, SETUP_Y = 212, SETUP_W = 58, SETUP_H = 22;
 constexpr int TAKEN_X = 236, TAKEN_Y = 84, TAKEN_W = 68, TAKEN_H = 26;
 constexpr int SKIP_X = 164, SKIP_Y = 84, SKIP_W = 64, SKIP_H = 26;
@@ -35,6 +36,7 @@ void drawPortal(const char* apName, const char* ip);
 void drawMessage(const char* title, const char* line1, const char* line2);
 
 bool themeHit(int x, int y);
+bool calHit(int x, int y);
 bool setupHit(int x, int y);
 bool takenHit(int x, int y);
 bool skipHit(int x, int y);

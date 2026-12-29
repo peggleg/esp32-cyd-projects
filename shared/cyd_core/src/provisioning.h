@@ -1,22 +1,30 @@
-// WiFi + home location (and optional project field) provisioning through the CYD's own AP.
+// WiFi + home location (and optional project fields) provisioning through the CYD's own AP.
 #pragma once
 
 #include <Arduino.h>
 
 #include <functional>
+#include <string>
+#include <vector>
 
 // Called when the setup AP starts so the screen can show join instructions.
 using PortalScreenFn = std::function<void(const char* apName, const char* ip)>;
+
+// One extra text input shown on the setup portal page (e.g. a medication entry).
+struct PortalField {
+  std::string id;     // unique form field id, no spaces
+  std::string label;  // text shown above the input
+  int length = 64;    // max characters
+  std::function<void(String&)> load;  // optional: prefill value
+};
 
 struct PortalSpec {
   const char* apName = "CYD-Setup";
   const char* hostname = "cyd-setup";
   const char* title = "CYD setup";
-  // Optional extra text field shown on the portal page (e.g. medication schedule).
-  const char* extraLabel = nullptr;
-  int extraLength = 0;
-  std::function<void(String&)> loadExtra;
-  std::function<void(const char*)> saveExtra;
+  std::vector<PortalField> fields;
+  // Called on portal save with values in the same order as `fields`.
+  std::function<void(const std::vector<String>&)> saveFields;
 };
 
 // Home location in NVS. New firmware saves under "cyd"; "radar" is read as a fallback for

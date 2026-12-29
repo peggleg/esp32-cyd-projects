@@ -175,6 +175,17 @@ bool themeHit(int x, int y) {
   return x >= THEME_X && x < THEME_X + THEME_W && y >= THEME_Y && y < THEME_Y + THEME_H;
 }
 
+bool calHit(int x, int y) {
+  return x >= CAL_X && x < CAL_X + CAL_W && y >= CAL_Y && y < CAL_Y + CAL_H;
+}
+
+void drawCalChip() {
+  const Palette& p = palette();
+  g_tft->fillRoundRect(CAL_X, CAL_Y, CAL_W, CAL_H, 6, p.btn);
+  g_tft->drawRoundRect(CAL_X, CAL_Y, CAL_W, CAL_H, 6, p.btnLine);
+  text("CAL", CAL_X + CAL_W / 2, CAL_Y + 5, 1, p.label, TC_DATUM);
+}
+
 void drawBoot(const char* title, const char* subtitle) {
   const Palette& p = palette();
   g_tft->fillScreen(p.bg);
@@ -210,6 +221,7 @@ void draw(const Model& m) {
   g_tft->drawRoundRect(THEME_X, THEME_Y, THEME_W, THEME_H, 6, p.btnLine);
   text(m.light ? "DARK" : "LIGHT", THEME_X + THEME_W / 2, THEME_Y + 5, 1,
        m.light ? p.label : p.label, TC_DATUM);
+  drawCalChip();
 
   // Next pass card
   const int cardX = 8, cardY = 30, cardW = W - 16, cardH = 108;

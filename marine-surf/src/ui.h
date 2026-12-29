@@ -11,6 +11,7 @@ namespace marineui {
 constexpr int W = 320;
 constexpr int H = 240;
 constexpr int THEME_X = 272, THEME_Y = 3, THEME_W = 42, THEME_H = 18;
+constexpr int CAL_X = 176, CAL_Y = 3, CAL_W = 34, CAL_H = 18;
 
 struct Model {
   bool light = true;
@@ -29,5 +30,6 @@ void draw(const Model& m);
 void drawBoot(const char* title, const char* subtitle);
 void drawPortal(const char* apName, const char* ip);
 bool themeHit(int x, int y);
+bool calHit(int x, int y);
 
 }  // namespace marineui

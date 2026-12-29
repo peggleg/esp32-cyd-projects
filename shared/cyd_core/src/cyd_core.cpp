@@ -40,9 +40,40 @@ void saveTouchCal(const uint16_t cal[5]) {
   prefs.end();
 }
 
+bool runCalibration(TFT_eSPI* display, bool intro) {
+  if (intro) {
+    display->fillScreen(TFT_BLACK);
+    display->setTextDatum(MC_DATUM);
+    display->setTextColor(TFT_WHITE, TFT_BLACK);
+    display->drawString("Touch calibration", kWidth / 2, 96, 4);
+    display->drawString("Tap the corner arrows", kWidth / 2, 124, 2);
+    delay(1400);
+  }
+  uint16_t cal[5] = {0, 0, 0, 0, 0};
+  display->calibrateTouch(cal, TFT_WHITE, TFT_BLACK, 24);
+  display->setTouch(cal);
+  g_haveTouch = true;
+  if (cal[1] == 0 || cal[3] == 0) {
+    Serial.println("[touch] calibration produced empty values");
+    return false;
+  }
+  saveTouchCal(cal);
+  Serial.printf("[touch] calibrated: x0=%u x1=%u y0=%u y1=%u flags=%u\n", cal[0], cal[1], cal[2],
+                cal[3], cal[4]);
+  return true;
+}
+
 }  // namespace
 
 TFT_eSPI* tft() { return g_tft; }
+
+bool recalibrateTouch() {
+  if (!g_tft) return false;
+  const bool ok = runCalibration(g_tft, true);
+  g_suppressTapUntil = millis() + 500;
+  Serial.printf("[touch] recalibration %s\n", ok ? "saved" : "failed");
+  return ok;
+}
 
 void initDisplay(TFT_eSPI* display, bool darkDefault) {
   g_tft = display;
@@ -66,22 +97,7 @@ void initDisplay(TFT_eSPI* display, bool darkDefault) {
     Serial.println("[touch] calibration loaded");
   } else {
     Serial.println("[touch] calibration required, tap the 4 corner arrows");
-    display->fillScreen(TFT_BLACK);
-    display->setTextDatum(MC_DATUM);
-    display->setTextColor(TFT_WHITE, TFT_BLACK);
-    display->drawString("Touch calibration", kWidth / 2, 96, 4);
-    display->drawString("Tap the corner arrows", kWidth / 2, 124, 2);
-    delay(1400);
-    display->calibrateTouch(cal, TFT_WHITE, TFT_BLACK, 24);
-    display->setTouch(cal);
-    g_haveTouch = true;
-    if (cal[1] != 0 && cal[3] != 0) {
-      saveTouchCal(cal);
-      Serial.printf("[touch] calibrated: x0=%u x1=%u y0=%u y1=%u flags=%u\n", cal[0], cal[1], cal[2],
-                    cal[3], cal[4]);
-    } else {
-      Serial.println("[touch] calibration produced empty values");
-    }
+    runCalibration(display, true);
     delay(200);
   }
   g_suppressTapUntil = millis() + 350;

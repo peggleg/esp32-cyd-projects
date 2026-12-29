@@ -59,6 +59,13 @@ void handleTap() {
   int x = 0, y = 0;
   if (!cyd::tap(x, y)) return;
 
+  if (ktui::calHit(x, y)) {
+    cyd::recalibrateTouch();
+    cyd::suppressTouch(350);
+    g_model.light = cyd::isLight();
+    g_drawKey = "";
+    return;
+  }
   if (ktui::themeHit(x, y)) {
     cyd::setLight(!cyd::isLight());
     g_model.light = cyd::isLight();

@@ -26,6 +26,9 @@ TFT_eSPI* tft();
 bool isLight();
 void setLight(bool light, bool persist = true);
 
+// Runs the four-corner touch calibration again (CAL button) and saves it to NVS.
+bool recalibrateTouch();
+
 // Edge-detected tap; suppresses repeated triggers while a finger rests on the glass.
 bool tap(int& x, int& y);
 void suppressTouch(uint32_t ms = 240);
