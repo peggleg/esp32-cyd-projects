@@ -1,0 +1,76 @@
+CYD Flight Radar - ESP32-024 (2.4" Cheap Yellow Display)
+========================================================
+
+File:    flight-tracker-2.4.bin
+Size:    4,194,304 bytes (full 4 MB flash image, flash at offset 0x0)
+SHA-256: d48a345566daed63dfba964c6322e577214e99b7c09a3781887ceefca361aacd
+
+WHAT YOU NEED
+- An ESP32-024 2.4" CYD: ESP32 with 4 MB flash, 2.4" 240x320 panel (ST7789 on most
+  units), XPT2046 touch, USB-C. Built for the ST7789 batch. If the screen stays white
+  after flashing, the board is an ILI9341 batch and needs a rebuild with
+  -DILI9341_2_DRIVER=1 instead of -DST7789_DRIVER=1.
+- A USB-C data cable.
+
+FLASH IT (any one of these)
+1. Browser, nothing to install - desktop Chrome, Edge or Firefox 151+
+   - Espressif's browser flasher: https://espressif.github.io/esptool-js/
+   - Alternative: https://adafruit.github.io/Adafruit_WebSerial_ESPTool/
+   Click Connect and pick the board's port (CH340 on Windows). Load
+   flight-tracker-2.4.bin at flash address 0x0 and click Program. Leave flash
+   mode, frequency and size on "keep" (the image already selects DIO, 40 MHz, 4 MB).
+   Safari and phones cannot flash from the browser. If no port appears on Windows,
+   install the CH340 USB-serial driver once.
+
+2. esptool (command line)
+     pip install esptool
+     esptool.py --chip esp32 --port COMx write_flash 0x0 flight-tracker-2.4.bin
+   Windows example port: COM4. Linux/macOS: /dev/ttyUSB0 or /dev/cu.usbserial-xxxx.
+
+3. Espressif Flash Download Tool (Windows GUI)
+   ChipType ESP32, load the .bin at address 0x0, select the COM port, click START.
+
+If it will not connect: hold BOOT, plug in USB (or tap RST), release BOOT, retry.
+
+The image is DIO / 40 MHz / 4 MB and contains bootloader, partition table and
+application. It carries no WiFi credentials or location: NVS is blank, so after
+flashing the device starts fresh at touch calibration and then the "CYD-Radar"
+setup access point (192.168.4.1) where each person enters their own WiFi and
+home latitude/longitude.
+
+FIRST BOOT
+1. Touch calibration: tap the arrow in each corner (top-left, bottom-left,
+   top-right, bottom-right) and release each one.
+2. On your phone join Wi-Fi "CYD-Radar" and open http://192.168.4.1
+   (the sign-in popup usually appears on its own).
+3. Pick your 2.4 GHz network, enter its password and your home latitude and
+   longitude in decimal degrees (e.g. 51.4700, -0.4500), then Save.
+4. The clock picks up the local time zone from your coordinates automatically. The device
+   then downloads OpenStreetMap roads for your area from Overpass (progress screen; usually
+   under a minute, a few minutes in dense cities). The radar appears when that finishes.
+   If Overpass is unreachable the radar still starts with the global map layers.
+   Tap a plane or its label for details and its photo. Tap the weather chip in the top bar
+   for the local forecast and the next few hours (Open-Meteo; it loads shortly after boot,
+   and the chip shows the icon and temperature once it has).
+
+SETTINGS
+LIST -> SETUP opens the on-device settings screen. Page 1: feed refresh (5/10/15/30/60 s),
+radar distance (5/10/25/50 in km or miles), distance units (km or miles, statute miles), ROADS
+(download or update the OSM road cache for the current distance, up to 50 km) and WiFi SETUP,
+which reopens the CYD-Radar portal to change network or home location (tap twice: "SURE? TAP
+AGAIN"). Tap MORE > for page 2: temperature (Celsius / Fahrenheit), wind speed (km/h / mph),
+rain (Millimetres / Inches) and appearance (Light / Dark theme). The weather units are
+independent of the distance unit (for example miles with Celsius). The km/mi button in the
+radar's top bar switches distance units in one tap. Altitudes stay in feet and speeds in
+knots. Settings are saved on the device. The detected time zone is shown at the bottom of the
+settings pages.
+
+CREDITS
+Code: MIT licence (see ../LICENSE and NOTICE.md).
+Flight data: adsb.fi open data (personal, non-commercial; credit shown on screen).
+Photos: Airport-Data.com (photographer credit shown on each photo).
+Map: Natural Earth, OurAirports (public domain); towns (c) GeoNames (CC BY 4.0);
+roads downloaded from the Overpass API: (c) OpenStreetMap contributors (ODbL).
+Time zone: timezone-boundary-builder (ODbL, (c) OpenStreetMap contributors); IANA tzdata.
+Weather: Open-Meteo.com (CC BY 4.0; credit shown on the weather screen).
+No API keys or accounts are needed.
