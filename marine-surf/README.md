@@ -18,7 +18,7 @@ flashed at offset `0x0`:
   `marine-surf-2.4.bin` at flash address `0x0` and click Program.
 - Command line: `esptool.py --chip esp32 --port COMx write_flash 0x0 marine-surf-2.4.bin`
 
-SHA-256: `ddda422f9e09b749266f6294841249495105844406aadb08ab8b6bb27527fe38`
+SHA-256: `e9edeb7ed1cc0931496d8867e2e3f4177a1886d81f010d69e6151fe0f19536e0`
 
 A 2.8" (ESP32-2432S028) image is not included yet.
 
@@ -31,7 +31,8 @@ A 2.8" (ESP32-2432S028) image is not included yet.
    cells, so the nearest sea cell is used.
 3. The device sets its clock and local time zone, fetches marine and wind data, and
    refreshes every 15 minutes. On failure it retries every minute and keeps the last data.
-   `DARK` / `LIGHT` in the top-right corner switches theme (saved).
+   `CAL` in the top bar runs the touch calibration again; `DARK` / `LIGHT` in the top-right
+   corner switches theme (saved).
 
 ## What it shows
 

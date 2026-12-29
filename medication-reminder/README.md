@@ -19,7 +19,7 @@ panel), flashed at offset `0x0`:
   `medication-reminder-2.4.bin` at flash address `0x0` and click Program.
 - Command line: `esptool.py --chip esp32 --port COMx write_flash 0x0 medication-reminder-2.4.bin`
 
-SHA-256: `4bf88e21e76f457641ea04c26d41153f6b3e7523c738b81f4274d1ca18e7cd44`
+SHA-256: `fb9ff87c01e60facaa55436358f6ce3cc03144f6d18c698d3e7e64e2198c8e75`
 
 A 2.8" (ESP32-2432S028) image is not included yet.
 
@@ -27,27 +27,24 @@ A 2.8" (ESP32-2432S028) image is not included yet.
 
 1. Touch calibration if needed (tap the corner arrows).
 2. Join the open Wi-Fi `CYD-Meds` and open `http://192.168.4.1`. Choose your 2.4 GHz
-   network, enter home latitude/longitude (used for the local time zone) and fill in the
-   **Reminders** field.
+   network and enter home latitude/longitude (used for the local time zone). Below that
+   the portal has **8 medication slots**, each with three fields:
+   - **name** (up to 21 characters),
+   - **time** in 24-hour `HH:MM` (for example `08:00`),
+   - **days**: `daily`, `weekdays`, `weekends`, or a 7-character Monday-to-Sunday mask
+     using letters and `-` (for example `MTW-F--` for Mon/Tue/Wed/Fri, `S-----S` for
+     weekends).
+
+   Leave a whole row blank if unused. Each row is one dose time: a medicine taken twice a
+   day uses two rows (same name, different times). Up to **8 entries** total. Rows with a
+   missing or invalid name/time/days, or a name that is too long, are rejected and the
+   previous schedule is kept.
 3. The device syncs the clock over NTP and shows the next dose. Wi-Fi is only needed at
    boot for the clock; the schedule and today's TAKEN/SKIP marks are stored in flash.
 
-### Reminders field syntax
-
-Up to 8 reminders separated by `;` or new lines. Each entry is `Name HH:MM days`:
-
-```text
-Metformin 08:00 daily; Vitamin D 12:30 weekdays; Warfarin 18:05 M-W-F--
-```
-
-`days` is one of `daily`, `weekdays`, `weekends`, or a 7-character Monday-to-Sunday mask
-using letters and `-` (for example `MTW-F--` for Mon/Tue/Wed/Fri, `S-----S` for weekends).
-Names can be up to 21 characters. Settings that cannot be parsed are rejected and the
-previous schedule kept.
-
-Tap the **SETUP** button in the bottom-left corner to reopen the portal and edit reminders
-or Wi-Fi (prefilled with the current schedule). `DARK` / `LIGHT` in the top-right corner
-switches theme.
+Tap **SETUP** in the bottom-left corner to reopen the portal and edit Wi-Fi or the
+medication fields (the current rows are pre-filled). **CAL** in the top bar runs the touch
+calibration again. **DARK** / **LIGHT** in the top-right corner switches theme.
 
 ## Using it
 
@@ -60,8 +57,8 @@ switches theme.
 - No audible alarm is produced by the 2.4" build (visual reminder only). If the device is
   powered off or rebooting, no reminder is shown.
 
-Serial debug (`115200` baud): `schedule <text>` saves a schedule, `schedule` prints it,
-`taken N` / `skip N` mark reminder N (1-based) for today.
+Serial debug (`115200` baud): `schedule <Name HH:MM days; ...>` saves a schedule,
+`schedule` prints it, `taken N` / `skip N` mark entry N (1-based) for today.
 
 ## Data and credits
 

@@ -19,7 +19,7 @@ flashed at offset `0x0`:
   `aurora-watch-2.4.bin` at flash address `0x0` and click Program.
 - Command line: `esptool.py --chip esp32 --port COMx write_flash 0x0 aurora-watch-2.4.bin`
 
-SHA-256: `823965ff0583f1a4756ca0f703a13497417e75aed7ed9ca9fb963ce977082ffc`
+SHA-256: `d4b8c73aaf4f630e0769176755fffad1ab6033ed1782482dc14ae3576a9bdb82`
 
 A 2.8" (ESP32-2432S028) image is not included yet.
 
@@ -30,7 +30,8 @@ A 2.8" (ESP32-2432S028) image is not included yet.
    network and enter home latitude/longitude.
 3. The device sets the clock and local time zone and fetches space weather. Data refreshes
    every 10 minutes; after a failure it retries every minute while keeping the last data on
-   screen. Tap `DARK` / `LIGHT` to switch theme (saved).
+   screen. Tap `CAL` in the top bar to run touch calibration again; tap `DARK` / `LIGHT` to
+   switch theme (saved).
 
 ## What it shows
 

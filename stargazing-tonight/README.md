@@ -19,7 +19,7 @@ panel), flashed at offset `0x0`:
   `stargazing-tonight-2.4.bin` at flash address `0x0` and click Program.
 - Command line: `esptool.py --chip esp32 --port COMx write_flash 0x0 stargazing-tonight-2.4.bin`
 
-SHA-256: `03143a3ed38626642afbecc8ca485aa56ef0d32c1b70ae1232cfa8f999e488cf`
+SHA-256: `75c6ce38a8a490bdacdfb88e84a4c3521875969f58cd46d9d9317bc08dc869a0`
 
 A 2.8" (ESP32-2432S028) image is not included yet.
 
@@ -33,7 +33,8 @@ A 2.8" (ESP32-2432S028) image is not included yet.
    every minute and keeps the last plan on screen.
 
 The screen starts in the dark theme (easier on night vision); tap `LIGHT` / `DARK` in the
-top-right corner to switch (saved on the device).
+top-right corner to switch (saved on the device). Tap `CAL` in the top bar to run the
+touch calibration again.
 
 ## What it shows and how it is scored
 

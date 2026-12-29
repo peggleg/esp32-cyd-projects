@@ -18,7 +18,7 @@ of passes over the next three days. No accounts or API keys are needed.
   `iss-spotter-2.4.bin` at flash address `0x0` and click Program.
 - Command line: `esptool.py --chip esp32 --port COMx write_flash 0x0 iss-spotter-2.4.bin`
 
-SHA-256: `5fee7b84c2525138ccfe2251cb2c9f778c090d064ed655f26505ace4db87ade9`
+SHA-256: `7d215f456052858b8015bf97190837dd818edabf0ad9e06940ce012a9d702353`
 
 A 2.8" (ESP32-2432S028) image is not included yet.
 
@@ -31,7 +31,8 @@ A 2.8" (ESP32-2432S028) image is not included yet.
    element set, and predicts visible passes. TLE data is refreshed every 6 hours and cached
    in flash for offline restarts; pass times are recalculated every 10 minutes.
 
-Tap the `DARK` / `LIGHT` chip in the top-right corner to switch theme (saved on the device).
+Tap the `CAL` chip in the top bar to run the touch calibration again. Tap the `DARK` /
+`LIGHT` chip in the top-right corner to switch theme (saved on the device).
 
 ## What it shows
 

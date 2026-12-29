@@ -17,7 +17,7 @@ flashed at offset `0x0`:
   `kitchen-timers-2.4.bin` at flash address `0x0` and click Program.
 - Command line: `esptool.py --chip esp32 --port COMx write_flash 0x0 kitchen-timers-2.4.bin`
 
-SHA-256: `538d6dbf7ed6c2390292f0cbb21f34269c1e830aca37971d351e15f408b6931d`
+SHA-256: `374672883149ad3b39343d319e5d00b1829b35fbc92d3bbc11c9400df8ccdc82`
 
 A 2.8" (ESP32-2432S028) image is not included yet.
 
@@ -37,9 +37,10 @@ A 2.8" (ESP32-2432S028) image is not included yet.
   type a value on the keypad; `SWAP` reverses the direction; results update as you type.
   Constants: 1 oz = 28.3495 g, 1 US cup = 236.588 ml.
 
-Touch calibration runs on first boot (tap the four corner arrows). Timers are kept in RAM
-and reset if the board loses power or is restarted; the theme choice persists in flash.
-No personal data or network access is involved.
+Touch calibration runs on first boot (tap the four corner arrows). Tap **CAL** in the top
+bar on any screen to run the calibration again. Timers are kept in RAM and reset if the
+board loses power or is restarted; the theme choice persists in flash. No personal data or
+network access is involved.
 
 ## Build and test
 
