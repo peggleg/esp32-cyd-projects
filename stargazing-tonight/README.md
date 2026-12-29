@@ -19,7 +19,7 @@ panel), flashed at offset `0x0`:
   `stargazing-tonight-2.4.bin` at flash address `0x0` and click Program.
 - Command line: `esptool.py --chip esp32 --port COMx write_flash 0x0 stargazing-tonight-2.4.bin`
 
-SHA-256: `ec649c3124bd9b412805bbb4016107ca578120abfa0cf307f764eb7654d92567`
+SHA-256: `03143a3ed38626642afbecc8ca485aa56ef0d32c1b70ae1232cfa8f999e488cf`
 
 A 2.8" (ESP32-2432S028) image is not included yet.
 

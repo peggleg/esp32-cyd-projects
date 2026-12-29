@@ -19,7 +19,7 @@ flashed at offset `0x0`:
   `aurora-watch-2.4.bin` at flash address `0x0` and click Program.
 - Command line: `esptool.py --chip esp32 --port COMx write_flash 0x0 aurora-watch-2.4.bin`
 
-SHA-256: `f93a3865d4a7749867bb4b26d2969fec5a9a1415d6b8d3d3a98cd45b3363c95d`
+SHA-256: `823965ff0583f1a4756ca0f703a13497417e75aed7ed9ca9fb963ce977082ffc`
 
 A 2.8" (ESP32-2432S028) image is not included yet.
 

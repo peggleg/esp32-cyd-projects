@@ -18,7 +18,7 @@ flashed at offset `0x0`:
   `marine-surf-2.4.bin` at flash address `0x0` and click Program.
 - Command line: `esptool.py --chip esp32 --port COMx write_flash 0x0 marine-surf-2.4.bin`
 
-SHA-256: `7c454d75f3f2dea82b3386a682babf115363fe90c39c992ff516c057a37baf64`
+SHA-256: `ddda422f9e09b749266f6294841249495105844406aadb08ab8b6bb27527fe38`
 
 A 2.8" (ESP32-2432S028) image is not included yet.
 

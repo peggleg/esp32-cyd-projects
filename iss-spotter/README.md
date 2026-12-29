@@ -18,7 +18,7 @@ of passes over the next three days. No accounts or API keys are needed.
   `iss-spotter-2.4.bin` at flash address `0x0` and click Program.
 - Command line: `esptool.py --chip esp32 --port COMx write_flash 0x0 iss-spotter-2.4.bin`
 
-SHA-256: `d154d811c112c7cd97d9e1a9c8f33180207e068b9d2a07444d0bb2aa408cef83`
+SHA-256: `5fee7b84c2525138ccfe2251cb2c9f778c090d064ed655f26505ace4db87ade9`
 
 A 2.8" (ESP32-2432S028) image is not included yet.
 
