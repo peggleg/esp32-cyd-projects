@@ -151,6 +151,47 @@ void drawKeypad(int topY, int keyH, int gapY, const char* const keys[12], int ac
   }
 }
 
+// Time text + progress bar of one Home card, repainted in place for the once-per-second tick.
+void drawHomeTimerLive(const Model& m, int i) {
+  const Palette& p = palette();
+  const TimerState& t = m.timers[i];
+  const int y = 30 + i * 62;
+  const bool pulse = t.finished && m.alarmActive && m.alarmPhase;
+  const uint16_t bg = pulse ? p.bad : p.card;
+  // Clear only the right-hand time block (font 4 at y+13, right-aligned at W-16) and bar strip.
+  g_tft->fillRect(176, y + 9, 132, 36, bg);
+  char buf[20];
+  formatTimer(t.remainingMs, buf, sizeof(buf));
+  text(buf, W - 16, y + 13, 4, pulse ? p.onAccent : (t.finished ? p.bad : p.ink), TR_DATUM);
+  g_tft->fillRect(16, y + 43, W - 32, 8, bg);
+  if (t.totalMs > 0) {
+    const int barW = W - 36;
+    g_tft->fillRoundRect(18, y + 45, barW, 4, 2, pulse ? p.onAccent : p.panel);
+    int fw = static_cast<int>(lroundf(static_cast<float>(barW) * t.remainingMs / t.totalMs));
+    if (fw < 2 && t.remainingMs > 0) fw = 2;
+    if (fw > barW) fw = barW;
+    if (fw > 0) g_tft->fillRoundRect(18, y + 45, fw, 4, 2, pulse ? p.card : (t.finished ? p.bad : p.accent));
+  }
+}
+
+// Big time + progress bar on the Timer screen, repainted in place for the once-per-second tick.
+void drawTimerLive(const Model& m) {
+  const Palette& p = palette();
+  const TimerState& t = m.timers[m.selected];
+  char buf[32];
+  formatTimer(t.remainingMs, buf, sizeof(buf));
+  g_tft->fillRect(60, 28, 200, 56, p.bg);
+  bigTime(buf, W / 2, 32, t.finished ? p.bad : p.ink);
+  g_tft->fillRect(14, 84, W - 28, 14, p.bg);
+  const int barX = 16, barW = W - 32, barY = 88;
+  g_tft->fillRoundRect(barX, barY, barW, 6, 3, p.panel);
+  if (t.totalMs > 0) {
+    int fw = static_cast<int>(lroundf(static_cast<float>(barW) * t.remainingMs / t.totalMs));
+    if (fw > barW) fw = barW;
+    if (fw > 0) g_tft->fillRoundRect(barX, barY, fw, 6, 3, t.finished ? p.bad : p.accent);
+  }
+}
+
 void drawHome(const Model& m) {
   const Palette& p = palette();
   const char* title = "KITCHEN TIMERS";
@@ -181,16 +222,7 @@ void drawHome(const Model& m) {
       sc = p.warn;
     }
     text(state, 18, y + 29, 1, sc);
-    formatTimer(t.remainingMs, buf, sizeof(buf));
-    text(buf, W - 16, y + 13, 4, pulse ? p.onAccent : (t.finished ? p.bad : p.ink), TR_DATUM);
-    if (t.totalMs > 0) {
-      const int barW = W - 36;
-      g_tft->fillRoundRect(18, y + 45, barW, 4, 2, pulse ? p.onAccent : p.panel);
-      int fw = static_cast<int>(lroundf(static_cast<float>(barW) * t.remainingMs / t.totalMs));
-      if (fw < 2 && t.remainingMs > 0) fw = 2;
-      if (fw > barW) fw = barW;
-      if (fw > 0) g_tft->fillRoundRect(18, y + 45, fw, 4, 2, pulse ? p.card : (t.finished ? p.bad : p.accent));
-    }
+    drawHomeTimerLive(m, i);
   }
   text("Tap a timer to set, start or pause it", 8, 228, 1, p.faint);
 }
@@ -203,16 +235,7 @@ void drawTimer(const Model& m) {
   drawThemeChip(m);
   const TimerState& t = m.timers[m.selected];
 
-  formatTimer(t.remainingMs, buf, sizeof(buf));
-  bigTime(buf, W / 2, 32, t.finished ? p.bad : p.ink);
-
-  const int barX = 16, barW = W - 32, barY = 88;
-  g_tft->fillRoundRect(barX, barY, barW, 6, 3, p.panel);
-  if (t.totalMs > 0) {
-    int fw = static_cast<int>(lroundf(static_cast<float>(barW) * t.remainingMs / t.totalMs));
-    if (fw > barW) fw = barW;
-    if (fw > 0) g_tft->fillRoundRect(barX, barY, fw, 6, 3, t.finished ? p.bad : p.accent);
-  }
+  drawTimerLive(m);
 
   static const char* const kPresets[5] = {"+1m", "+5m", "+10m", "+30m", "+1h"};
   for (int i = 0; i < 5; ++i) pill(8 + i * 62, 102, 56, 30, kPresets[i], p.btn, p.btnLine, p.label, 2);
@@ -377,6 +400,15 @@ void draw(const Model& m) {
     case Screen::Timer: drawTimer(m); break;
     case Screen::Custom: drawCustom(m); break;
     case Screen::Converter: drawConverter(m); break;
+  }
+}
+
+void drawLiveValues(const Model& m) {
+  if (!g_tft) return;
+  if (m.screen == Screen::Home) {
+    for (int i = 0; i < 3; ++i) drawHomeTimerLive(m, i);
+  } else if (m.screen == Screen::Timer) {
+    drawTimerLive(m);
   }
 }
 

@@ -21,7 +21,7 @@ flashed at offset `0x0`:
   `kitchen-timers-2.4.bin` at flash address `0x0` and click Program.
 - Command line: `esptool.py --chip esp32 --port COMx write_flash 0x0 kitchen-timers-2.4.bin`
 
-SHA-256: `2f648819a3a1f58bba18df36b5de1e23a3611ec97b1779eaa1f196ee7c3e60b6`
+SHA-256: `d4d43555ba997f82143d09c646687a84bc0d27ba902a81483848b834aa2ac4af`
 
 A 2.8" (ESP32-2432S028) image is not included yet.
 

@@ -17,9 +17,8 @@ namespace {
 
 TFT_eSPI tft = TFT_eSPI();
 ktui::Model g_model;
-uint32_t g_lastDrawMs = 0;
 String g_drawKey;
-bool g_wasFinished[3] = {false, false, false};
+String g_liveKey;
 
 // Kitchen alarm: triple beep every 30 s for up to 5 min after a timer finishes; visual
 // pulse at ~2 Hz always runs alongside it.
@@ -206,31 +205,44 @@ void handleTap() {
 }
 
 void drawIfNeeded(bool force = false) {
-  char key[260];
+  // Full-draw key covers everything except the ticking time/progress values.
+  char full[280];
+  size_t off = 0;
+  auto add = [&](const char* fmt, auto... args) {
+    if (off >= sizeof(full)) return;
+    const int w = snprintf(full + off, sizeof(full) - off, fmt, args...);
+    if (w > 0) {
+      off += static_cast<size_t>(w);
+      if (off >= sizeof(full)) off = sizeof(full) - 1;
+    }
+  };
+  add("%d|%d|%d|%d|%d|%s|%s|%d", static_cast<int>(g_model.screen), g_model.selected,
+      g_model.light ? 1 : 0, g_model.convCat, g_model.convSwap ? 1 : 0, g_model.customBuf,
+      g_model.convInput, g_model.customUnit);
+  add("|%lu|%lu|%lu", static_cast<unsigned long>(g_model.timers[0].totalMs),
+      static_cast<unsigned long>(g_model.timers[1].totalMs),
+      static_cast<unsigned long>(g_model.timers[2].totalMs));
+  add("|%d%d%d|%d%d%d|%d%d", g_model.timers[0].running ? 1 : 0, g_model.timers[1].running ? 1 : 0,
+      g_model.timers[2].running ? 1 : 0, g_model.timers[0].finished ? 1 : 0,
+      g_model.timers[1].finished ? 1 : 0, g_model.timers[2].finished ? 1 : 0,
+      g_model.alarmActive ? 1 : 0, g_model.alarmPhase ? 1 : 0);
+
   char tstr[3][16];
   for (int i = 0; i < 3; ++i) formatTimer(g_model.timers[i].remainingMs, tstr[i], sizeof(tstr[i]));
-  snprintf(key, sizeof(key), "%d|%d|%d|%d|%s|%s|%s|%d%d%d|%d%d%d|%d%d",
-           static_cast<int>(g_model.screen), g_model.selected, g_model.light ? 1 : 0, g_model.convCat,
-           tstr[0], tstr[1], tstr[2], g_model.timers[0].running ? 1 : 0, g_model.timers[1].running ? 1 : 0,
-           g_model.timers[2].running ? 1 : 0, g_model.timers[0].finished ? 1 : 0,
-           g_model.timers[1].finished ? 1 : 0, g_model.timers[2].finished ? 1 : 0,
-           g_model.alarmActive ? 1 : 0, g_model.alarmPhase ? 1 : 0);
-  // Total-remaining changes (progress bar) and secondary timer state changes need redraws too.
-  char key2[300];
-  snprintf(key2, sizeof(key2), "%s|%lu|%lu|%lu|%s|%d|%d|%s|%d%d%d", key,
-           static_cast<unsigned long>(g_model.timers[0].remainingMs),
-           static_cast<unsigned long>(g_model.timers[1].remainingMs),
-           static_cast<unsigned long>(g_model.timers[2].remainingMs), g_model.customBuf,
-           g_model.customUnit, g_model.convSwap ? 1 : 0, g_model.convInput,
-           g_model.timers[0].finished ? 1 : 0, g_model.timers[1].finished ? 1 : 0,
-           g_model.timers[2].finished ? 1 : 0);
-  const uint32_t nowMs = millis();
-  // Redraw only when something visible changed (the key includes each timer's formatted
-  // remaining time, so running timers update once per second and idle screens stay still).
-  if (!force && g_drawKey == key2) return;
-  g_drawKey = key2;
-  g_lastDrawMs = nowMs;
-  ktui::draw(g_model);
+  char live[64];
+  snprintf(live, sizeof(live), "%s|%s|%s", tstr[0], tstr[1], tstr[2]);
+
+  if (force || g_drawKey != full) {
+    g_drawKey = full;
+    g_liveKey = live;
+    ktui::draw(g_model);  // full redraw only on structural changes
+    return;
+  }
+  if ((g_model.screen == ktui::Screen::Home || g_model.screen == ktui::Screen::Timer) &&
+      g_liveKey != live) {
+    g_liveKey = live;
+    ktui::drawLiveValues(g_model);  // once-per-second tick: small regions only, no screen flash
+  }
 }
 
 }  // namespace
@@ -261,7 +273,6 @@ void loop() {
       newFinish = true;
     }
     if (g_model.timers[i].finished) anyFinished = true;
-    g_wasFinished[i] = g_model.timers[i].finished;
   }
 
   if (newFinish) {

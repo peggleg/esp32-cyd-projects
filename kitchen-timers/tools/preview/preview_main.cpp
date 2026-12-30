@@ -6,6 +6,7 @@
 #include "stb_image_write.h"
 
 #include <cstdio>
+#include <cstring>
 
 #include "TFT_eSPI.h"
 #include "theme.h"
@@ -56,6 +57,19 @@ ktui::Model makeModel(bool light) {
   c.totalMs = 5 * 60 * 1000;
   timerTick(c, 5000);
   return m;
+}
+
+// Partial live update must produce exactly the same framebuffer as a full redraw.
+bool checkLiveUpdate(const char* label, ktui::Model m, int timerIdx) {
+  ktui::draw(m);
+  m.timers[timerIdx].remainingMs -= 1000;
+  ktui::drawLiveValues(m);
+  static uint16_t partial[TFT_eSPI::H][TFT_eSPI::W];
+  memcpy(partial, tft.fb, sizeof(partial));
+  ktui::draw(m);
+  const bool same = memcmp(partial, tft.fb, sizeof(partial)) == 0;
+  printf("live update check (%s): %s\n", label, same ? "OK" : "MISMATCH");
+  return same;
 }
 
 }  // namespace
@@ -121,5 +135,35 @@ int main() {
   snprintf(m.convInput, sizeof(m.convInput), "2");
   ktui::draw(m);
   savePng("tools/preview/out_converter_cups.png");
-  return 0;
+
+  bool ok = true;
+  setLightTheme(true);
+  ktui::Model a = makeModel(true);
+  a.screen = ktui::Screen::Home;
+  ok &= checkLiveUpdate("Home light", a, 0);
+  a = makeModel(true);
+  a.screen = ktui::Screen::Timer;
+  a.selected = 0;
+  ok &= checkLiveUpdate("Timer light", a, 0);
+  setLightTheme(false);
+  a = makeModel(false);
+  a.screen = ktui::Screen::Home;
+  ok &= checkLiveUpdate("Home dark", a, 0);
+  a = makeModel(false);
+  a.screen = ktui::Screen::Timer;
+  a.selected = 0;
+  ok &= checkLiveUpdate("Timer dark", a, 0);
+  // Widest time format (10:00:00 -> 9:59:59) leaves no stale glyphs behind.
+  setLightTheme(true);
+  a = makeModel(true);
+  a.timers[0].totalMs = 12UL * 3600 * 1000;
+  a.timers[0].remainingMs = 10UL * 3600 * 1000;
+  a.timers[1].totalMs = 12UL * 3600 * 1000;
+  a.timers[1].remainingMs = 10UL * 3600 * 1000;
+  a.screen = ktui::Screen::Home;
+  ok &= checkLiveUpdate("Home long time", a, 0);
+  a.screen = ktui::Screen::Timer;
+  a.selected = 1;
+  ok &= checkLiveUpdate("Timer long time", a, 1);
+  return ok ? 0 : 1;
 }
