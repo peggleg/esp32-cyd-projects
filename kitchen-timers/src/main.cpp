@@ -7,6 +7,8 @@
 #include <cstdlib>
 #include <cstring>
 
+#include <alarm_pattern.h>
+
 #include "cyd_core.h"
 #include "timer_logic.h"
 #include "ui.h"
@@ -18,6 +20,19 @@ ktui::Model g_model;
 uint32_t g_lastDrawMs = 0;
 String g_drawKey;
 bool g_wasFinished[3] = {false, false, false};
+
+// Kitchen alarm: triple beep every 30 s for up to 5 min after a timer finishes; visual
+// pulse at ~2 Hz always runs alongside it.
+ToneAlarm g_alarm;
+bool g_toneSounding = false;
+bool g_alarmEndLogged = false;
+
+void stopTone() {
+  if (g_toneSounding) {
+    cyd::toneOff();
+    g_toneSounding = false;
+  }
+}
 
 uint32_t presetMs(ktui::TimerAct act) {
   switch (act) {
@@ -60,6 +75,7 @@ void handleTap() {
   if (!cyd::tap(x, y)) return;
 
   if (ktui::calHit(x, y)) {
+    stopTone();
     cyd::recalibrateTouch();
     cyd::suppressTouch(350);
     g_model.light = cyd::isLight();
@@ -193,11 +209,12 @@ void drawIfNeeded(bool force = false) {
   char key[260];
   char tstr[3][16];
   for (int i = 0; i < 3; ++i) formatTimer(g_model.timers[i].remainingMs, tstr[i], sizeof(tstr[i]));
-  snprintf(key, sizeof(key), "%d|%d|%d|%d|%s|%s|%s|%d%d%d|%d%d%d",
+  snprintf(key, sizeof(key), "%d|%d|%d|%d|%s|%s|%s|%d%d%d|%d%d%d|%d%d",
            static_cast<int>(g_model.screen), g_model.selected, g_model.light ? 1 : 0, g_model.convCat,
            tstr[0], tstr[1], tstr[2], g_model.timers[0].running ? 1 : 0, g_model.timers[1].running ? 1 : 0,
            g_model.timers[2].running ? 1 : 0, g_model.timers[0].finished ? 1 : 0,
-           g_model.timers[1].finished ? 1 : 0, g_model.timers[2].finished ? 1 : 0);
+           g_model.timers[1].finished ? 1 : 0, g_model.timers[2].finished ? 1 : 0,
+           g_model.alarmActive ? 1 : 0, g_model.alarmPhase ? 1 : 0);
   // Total-remaining changes (progress bar) and secondary timer state changes need redraws too.
   char key2[300];
   snprintf(key2, sizeof(key2), "%s|%lu|%lu|%lu|%s|%d|%d|%s|%d%d%d", key,
@@ -234,19 +251,46 @@ void setup() {
 void loop() {
   handleTap();
   const uint32_t nowMs = millis();
-  bool changed = false;
+  bool newFinish = false;
+  bool anyFinished = false;
   for (int i = 0; i < 3; ++i) {
-    const bool wasRunning = g_model.timers[i].running;
     const bool wasFinished = g_model.timers[i].finished;
     timerTick(g_model.timers[i], nowMs);
     if (g_model.timers[i].finished && !wasFinished) {
       Serial.printf("[timer] %d finished\n", i + 1);
-      changed = true;
+      newFinish = true;
     }
-    if (g_model.timers[i].running != wasRunning) changed = true;
+    if (g_model.timers[i].finished) anyFinished = true;
     g_wasFinished[i] = g_model.timers[i].finished;
   }
-  (void)changed;
+
+  if (newFinish) {
+    g_alarm.start(nowMs);
+    g_alarmEndLogged = false;
+    Serial.println("[alarm] timer finished - beep every 30 s, up to 5 min");
+  }
+  if (!anyFinished) {
+    g_alarm.stop();
+    stopTone();
+    g_alarmEndLogged = false;
+    g_model.alarmActive = false;
+    g_model.alarmPhase = false;
+  } else {
+    const bool tone = g_alarm.update(nowMs);
+    if (tone && !g_toneSounding) {
+      cyd::toneOn();
+      g_toneSounding = true;
+    } else if (!tone && g_toneSounding) {
+      stopTone();
+    }
+    g_model.alarmActive = g_alarm.active();
+    g_model.alarmPhase = g_model.alarmActive && (((nowMs / 500u) & 1u) != 0);
+    if (!g_alarm.active() && !g_alarmEndLogged) {
+      g_alarmEndLogged = true;
+      Serial.println("[alarm] 5-minute window ended");
+    }
+  }
+
   drawIfNeeded();
   delay(10);
 }

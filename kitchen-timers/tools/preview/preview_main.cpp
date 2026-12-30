@@ -85,6 +85,15 @@ int main() {
   ktui::draw(m);
   savePng("tools/preview/out_timers_done.png");
 
+  // Alarm pulse state while timer 3 is finished.
+  m.alarmActive = true;
+  m.alarmPhase = true;
+  ktui::draw(m);
+  savePng("tools/preview/out_timers_alarm_timer.png");
+  m.screen = ktui::Screen::Home;
+  ktui::draw(m);
+  savePng("tools/preview/out_timers_alarm.png");
+
   m = makeModel(true);
   m.selected = 1;
   m.screen = ktui::Screen::Custom;

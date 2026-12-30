@@ -162,16 +162,17 @@ void drawHome(const Model& m) {
   for (int i = 0; i < 3; ++i) {
     const TimerState& t = m.timers[i];
     const int y = 30 + i * 62;
-    g_tft->fillRoundRect(8, y, W - 16, 56, 10, p.card);
+    const bool pulse = t.finished && m.alarmActive && m.alarmPhase;
+    g_tft->fillRoundRect(8, y, W - 16, 56, 10, pulse ? p.bad : p.card);
     g_tft->drawRoundRect(8, y, W - 16, 56, 10, t.finished ? p.bad : p.cardLine);
     char buf[20];
     snprintf(buf, sizeof(buf), "TIMER %d", i + 1);
-    text(buf, 18, y + 7, 2, p.label);
+    text(buf, 18, y + 7, 2, pulse ? p.onAccent : p.label);
     const char* state = "READY";
-    uint16_t sc = p.faint;
+    uint16_t sc = pulse ? p.onAccent : p.faint;
     if (t.finished) {
       state = "TIME'S UP";
-      sc = p.bad;
+      sc = pulse ? p.onAccent : p.bad;
     } else if (t.running) {
       state = "RUNNING";
       sc = p.accent;
@@ -181,14 +182,14 @@ void drawHome(const Model& m) {
     }
     text(state, 18, y + 29, 1, sc);
     formatTimer(t.remainingMs, buf, sizeof(buf));
-    text(buf, W - 16, y + 13, 4, t.finished ? p.bad : p.ink, TR_DATUM);
+    text(buf, W - 16, y + 13, 4, pulse ? p.onAccent : (t.finished ? p.bad : p.ink), TR_DATUM);
     if (t.totalMs > 0) {
       const int barW = W - 36;
-      g_tft->fillRoundRect(18, y + 45, barW, 4, 2, p.panel);
+      g_tft->fillRoundRect(18, y + 45, barW, 4, 2, pulse ? p.onAccent : p.panel);
       int fw = static_cast<int>(lroundf(static_cast<float>(barW) * t.remainingMs / t.totalMs));
       if (fw < 2 && t.remainingMs > 0) fw = 2;
       if (fw > barW) fw = barW;
-      if (fw > 0) g_tft->fillRoundRect(18, y + 45, fw, 4, 2, t.finished ? p.bad : p.accent);
+      if (fw > 0) g_tft->fillRoundRect(18, y + 45, fw, 4, 2, pulse ? p.card : (t.finished ? p.bad : p.accent));
     }
   }
   text("Tap a timer to set, start or pause it", 8, 228, 1, p.faint);
@@ -217,7 +218,11 @@ void drawTimer(const Model& m) {
   for (int i = 0; i < 5; ++i) pill(8 + i * 62, 102, 56, 30, kPresets[i], p.btn, p.btnLine, p.label, 2);
 
   if (t.finished) {
-    pill(8, 138, W - 16, 36, "STOP ALARM", p.bad, p.bad, p.onAccent, 2, false);
+    const bool pulse = m.alarmActive && m.alarmPhase;
+    pill(8, 138, W - 16, 36, "STOP ALARM", pulse ? p.ink : p.bad, pulse ? p.ink : p.bad, p.onAccent, 2, false);
+    if (pulse) {
+      for (int i = 0; i < 3; ++i) g_tft->drawRoundRect(1 + i, 1 + i, W - 2 - 2 * i, H - 2 - 2 * i, 10, p.bad);
+    }
   } else {
     const bool canToggle = t.remainingMs > 0;
     const bool running = t.running;
