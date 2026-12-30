@@ -130,8 +130,13 @@ void drawMain(const Model& m) {
   } else {
     // Next dose card
     const bool hasNext = m.next.index >= 0 && m.next.index < m.sched.count;
-    g_tft->fillRoundRect(cardX, 30, cardW, 88, 10, p.card);
-    g_tft->drawRoundRect(cardX, 30, cardW, 88, 10, (hasNext && m.next.overdue) ? p.bad : p.cardLine);
+    const bool overdue = hasNext && m.next.overdue;
+    const bool pulse = overdue && m.alarmActive && m.alarmPhase;
+    const uint16_t cardBg = pulse ? p.bad : p.card;
+    const uint16_t cardInk = pulse ? p.onAccent : p.ink;
+    const uint16_t cardAlert = pulse ? p.onAccent : p.bad;
+    g_tft->fillRoundRect(cardX, 30, cardW, 88, 10, cardBg);
+    g_tft->drawRoundRect(cardX, 30, cardW, 88, 10, overdue ? p.bad : p.cardLine);
     g_tft->fillRoundRect(cardX, 122, cardW, 84, 10, p.card);
     g_tft->drawRoundRect(cardX, 122, cardW, 84, 10, p.cardLine);
 
@@ -140,22 +145,22 @@ void drawMain(const Model& m) {
       text("No upcoming doses", 18, 64, 4, p.dim);
     } else {
       const Reminder& r = m.sched.items[m.next.index];
-      text(m.next.overdue ? "DOSE DUE" : "NEXT DOSE", 18, 38, 2, m.next.overdue ? p.bad : p.label);
+      text(overdue ? "DOSE DUE" : "NEXT DOSE", 18, 38, 2, overdue ? cardAlert : p.label);
 
       g_tft->setTextFont(4);
       const int nameW = g_tft->textWidth(r.name);
-      if (nameW <= 150) text(r.name, 18, 54, 4, p.ink);
-      else text(r.name, 18, 63, 2, p.ink);
+      if (nameW <= 150) text(r.name, 18, 54, 4, cardInk);
+      else text(r.name, 18, 63, 2, cardInk);
 
       char tstr[12];
       timeStr(m.next.due, tstr, sizeof(tstr));
-      text(tstr, 302, 54, 4, m.next.overdue ? p.bad : p.accent, TR_DATUM);
+      text(tstr, 302, 54, 4, overdue ? cardAlert : p.accent, TR_DATUM);
 
-      if (m.next.overdue) {
+      if (overdue) {
         char d[24];
         durStr(static_cast<long>(m.now - m.next.due), d, sizeof(d));
         snprintf(buf, sizeof(buf), "overdue %s", d);
-        text(buf, 18, 96, 2, p.bad);
+        text(buf, 18, 96, 2, cardAlert);
       } else {
         char d[24];
         durStr(static_cast<long>(m.next.due - m.now), d, sizeof(d));
@@ -168,9 +173,11 @@ void drawMain(const Model& m) {
 
       if (m.next.today) {
         if (m.next.overdue) {
-          pill(SKIP_X, SKIP_Y, SKIP_W, SKIP_H, "SKIP", p.btn, p.btnLine, p.label, 2);
+          pill(SKIP_X, SKIP_Y, SKIP_W, SKIP_H, "SKIP", pulse ? p.card : p.btn,
+               pulse ? p.card : p.btnLine, pulse ? p.bad : p.label, 2);
         }
-        pill(TAKEN_X, TAKEN_Y, TAKEN_W, TAKEN_H, "TAKEN", p.accent, p.accent, p.onAccent, 2, false);
+        pill(TAKEN_X, TAKEN_Y, TAKEN_W, TAKEN_H, "TAKEN", pulse ? p.card : p.accent,
+             pulse ? p.card : p.accent, pulse ? p.bad : p.onAccent, 2, false);
       }
     }
 
@@ -306,16 +313,19 @@ void drawNamePad(const Model& m) {
   for (int row = 0; row < 5; ++row) {
     for (int col = 0; col < 7; ++col) {
       const int idx = row * 7 + col;
-      lbl[0] = idx < 26 ? static_cast<char>('A' + idx) : static_cast<char>('0' + (idx - 26));
+      if (idx < 26) lbl[0] = static_cast<char>((m.shift ? 'A' : 'a') + idx);
+      else lbl[0] = static_cast<char>('0' + (idx - 26));
       pill(x0 + col * gx, y0 + row * gy, kw, kh, lbl, p.btn, p.btnLine, p.label, 2);
     }
   }
   const int ry = y0 + 5 * gy;
   pill(x0 + 0 * gx, ry, kw, kh, "9", p.btn, p.btnLine, p.label, 2);
   pill(x0 + 1 * gx, ry, kw, kh, "-", p.btn, p.btnLine, p.label, 2);
-  pill(x0 + 2 * gx, ry, kw, kh, "SPACE", p.btn, p.btnLine, p.label, 1);
-  pill(x0 + 3 * gx, ry, kw, kh, "DEL", p.btn, p.btnLine, p.label, 2);
-  pill(x0 + 4 * gx, ry, 3 * gx - 2, kh, "OK", p.accent, p.accent, p.onAccent, 2, false);
+  if (m.shift) pill(x0 + 2 * gx, ry, kw, kh, "SHIFT", p.accent, p.accent, p.onAccent, 1, false);
+  else pill(x0 + 2 * gx, ry, kw, kh, "SHIFT", p.btn, p.btnLine, p.label, 1);
+  pill(x0 + 3 * gx, ry, kw, kh, "SPACE", p.btn, p.btnLine, p.label, 1);
+  pill(x0 + 4 * gx, ry, kw, kh, "DEL", p.btn, p.btnLine, p.label, 2);
+  pill(x0 + 5 * gx, ry, 2 * gx - 2, kh, "OK", p.accent, p.accent, p.onAccent, 2, false);
 }
 
 void drawTimePad(const Model& m) {
@@ -432,13 +442,14 @@ int keypadHit(int x, int y) {
     const int idx = row * 7 + col;
     return idx < 26 ? ('A' + idx) : ('0' + (idx - 26));
   }
-  if (x < x0 + 4 * gx) {
+  if (x < x0 + 5 * gx) {
     const int col = (x - x0) / gx;
     const int dx = (x - x0) % gx;
     if (dx >= kw) return -1;
     if (col == 0) return '9';
     if (col == 1) return '-';
-    if (col == 2) return ' ';
+    if (col == 2) return 130;  // SHIFT
+    if (col == 3) return ' ';
     return 128;  // DEL
   }
   if (y - y0 - 5 * gy >= kh) return -1;

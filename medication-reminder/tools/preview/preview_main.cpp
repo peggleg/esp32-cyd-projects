@@ -85,11 +85,15 @@ int main() {
   medui::draw(m);
   savePng("tools/preview/out_med_dark.png");
 
-  // Dose due (overdue).
+  // Dose due (overdue), static and alarm-pulse states.
   setLightTheme(true);
   m = makeModel(utc(2026, 12, 29, 8, 25), true);
   medui::draw(m);
   savePng("tools/preview/out_med_due.png");
+  m.alarmActive = true;
+  m.alarmPhase = true;
+  medui::draw(m);
+  savePng("tools/preview/out_med_alarm.png");
 
   // Empty schedule.
   medui::Model empty;
@@ -118,8 +122,13 @@ int main() {
   m.editIndex = -1;
   m.draft = Reminder{};
   snprintf(m.draft.name, sizeof(m.draft.name), "VITAMIN D3");
+  m.shift = true;
   medui::draw(m);
   savePng("tools/preview/out_med_name.png");
+  m.shift = false;
+  snprintf(m.draft.name, sizeof(m.draft.name), "Vitamin D3");
+  medui::draw(m);
+  savePng("tools/preview/out_med_name_lower.png");
 
   m = makeModel(now, true);
   m.screen = medui::Screen::TimePad;

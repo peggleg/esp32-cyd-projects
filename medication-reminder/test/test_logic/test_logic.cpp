@@ -5,6 +5,7 @@
 #include <cstring>
 #include <ctime>
 
+#include <alarm_pattern.h>
 #include "med_logic.h"
 
 namespace {
@@ -256,6 +257,66 @@ void test_status_remap() {
   TEST_ASSERT_EQUAL_UINT8(0, newVal[1]);
 }
 
+void test_alarm_pattern() {
+  ToneAlarm alarm;
+  AlarmConfig cfg;
+  cfg.beepOnMs = 100;
+  cfg.beepOffMs = 50;
+  cfg.beepsPerBurst = 3;
+  cfg.repeatMs = 1000;
+  cfg.maxMs = 2500;
+  alarm.configure(cfg);
+
+  TEST_ASSERT_FALSE(alarm.active());
+  TEST_ASSERT_FALSE(alarm.update(0));
+  alarm.start(0);
+  TEST_ASSERT_TRUE(alarm.active());
+  // Immediate triple burst (period 150 ms): on 0-100, off 100-150, on 150-250, off 250-300,
+  // on 300-400, off 400-450.
+  TEST_ASSERT_TRUE(alarm.update(0));
+  TEST_ASSERT_TRUE(alarm.update(50));
+  TEST_ASSERT_FALSE(alarm.update(100));
+  TEST_ASSERT_FALSE(alarm.update(149));
+  TEST_ASSERT_TRUE(alarm.update(150));
+  TEST_ASSERT_TRUE(alarm.update(200));
+  TEST_ASSERT_FALSE(alarm.update(250));
+  TEST_ASSERT_TRUE(alarm.update(300));
+  TEST_ASSERT_TRUE(alarm.update(350));
+  TEST_ASSERT_FALSE(alarm.update(400));
+  TEST_ASSERT_FALSE(alarm.update(450));
+  TEST_ASSERT_FALSE(alarm.update(999));
+  // Second burst at +1000 ms.
+  TEST_ASSERT_TRUE(alarm.update(1000));
+  TEST_ASSERT_FALSE(alarm.update(1100));
+  TEST_ASSERT_FALSE(alarm.update(1500));
+  TEST_ASSERT_TRUE(alarm.update(2000));
+  // 5-minute (2500 ms) cap ends the alarm.
+  TEST_ASSERT_FALSE(alarm.update(2500));
+  TEST_ASSERT_FALSE(alarm.active());
+  TEST_ASSERT_FALSE(alarm.update(2501));
+  TEST_ASSERT_FALSE(alarm.update(3000));
+  // Restart queues an immediate burst again; stop cancels.
+  alarm.start(5000);
+  TEST_ASSERT_TRUE(alarm.update(5000));
+  alarm.stop();
+  TEST_ASSERT_FALSE(alarm.active());
+  TEST_ASSERT_FALSE(alarm.update(5001));
+}
+
+void test_case_preserving_name() {
+  Schedule s;
+  Reminder r;
+  snprintf(r.name, sizeof(r.name), "Vitamin D3");
+  r.hour = 8;
+  r.minute = 30;
+  r.days = 0x7F;
+  TEST_ASSERT_TRUE(setScheduleEntry(s, -1, r));
+  TEST_ASSERT_EQUAL_STRING("Vitamin D3", s.items[0].name);
+  r.name[0] = 'v';
+  TEST_ASSERT_TRUE(setScheduleEntry(s, -1, r));
+  TEST_ASSERT_EQUAL_STRING("vitamin D3", s.items[1].name);
+}
+
 }  // namespace
 
 void setUp() {}
@@ -278,5 +339,7 @@ int main(int, char**) {
   RUN_TEST(test_time_digits);
   RUN_TEST(test_entry_add_edit_delete_and_capacity);
   RUN_TEST(test_status_remap);
+  RUN_TEST(test_alarm_pattern);
+  RUN_TEST(test_case_preserving_name);
   return UNITY_END();
 }
