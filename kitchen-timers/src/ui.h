@@ -37,6 +37,9 @@ enum class TimerAct {
 
 void begin(TFT_eSPI* display);
 void draw(const Model& m);
+// Fast path for a running timer's once-per-second tick: repaints only the time text and
+// progress bar (Home: all three cards; Timer: selected timer) instead of the whole screen.
+void drawLiveValues(const Model& m);
 
 bool themeHit(int x, int y);
 bool calHit(int x, int y);
