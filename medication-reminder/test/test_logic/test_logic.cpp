@@ -1,7 +1,8 @@
 #include <unity.h>
 
-#include <cstring>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <ctime>
 
 #include "med_logic.h"
@@ -132,6 +133,129 @@ void test_days_label() {
   TEST_ASSERT_EQUAL_STRING("Mon Wed Fri", b);
 }
 
+void test_name_validation() {
+  char n[32];
+  snprintf(n, sizeof(n), "  Metformin  ");
+  trimName(n);
+  TEST_ASSERT_EQUAL_STRING("Metformin", n);
+  TEST_ASSERT_TRUE(validName("Metformin"));
+  TEST_ASSERT_TRUE(validName("  Vitamin D3 "));
+  TEST_ASSERT_FALSE(validName("   "));
+  TEST_ASSERT_FALSE(validName(""));
+  TEST_ASSERT_TRUE(validName("ABCDEFGHIJKLMNOPQRSTU"));   // 21 chars
+  TEST_ASSERT_FALSE(validName("ABCDEFGHIJKLMNOPQRSTUV"));  // 22 chars
+  char spaces[] = "   ";
+  trimName(spaces);
+  TEST_ASSERT_EQUAL_STRING("", spaces);
+}
+
+void test_time_digits() {
+  uint8_t h = 0, m = 0;
+  TEST_ASSERT_TRUE(parseTimeDigits("0830", h, m));
+  TEST_ASSERT_EQUAL_INT(8, h);
+  TEST_ASSERT_EQUAL_INT(30, m);
+  TEST_ASSERT_TRUE(parseTimeDigits("2359", h, m));
+  TEST_ASSERT_EQUAL_INT(23, h);
+  TEST_ASSERT_EQUAL_INT(59, m);
+  TEST_ASSERT_TRUE(parseTimeDigits("0000", h, m));
+  TEST_ASSERT_FALSE(parseTimeDigits("2400", h, m));
+  TEST_ASSERT_FALSE(parseTimeDigits("1260", h, m));
+  TEST_ASSERT_FALSE(parseTimeDigits("830", h, m));
+  TEST_ASSERT_FALSE(parseTimeDigits("08a0", h, m));
+  TEST_ASSERT_FALSE(parseTimeDigits("", h, m));
+}
+
+void test_entry_add_edit_delete_and_capacity() {
+  Schedule s;
+  Reminder r;
+  snprintf(r.name, sizeof(r.name), "Metformin");
+  r.hour = 8;
+  r.minute = 0;
+  r.days = 0x7F;
+  TEST_ASSERT_TRUE(setScheduleEntry(s, -1, r));
+  TEST_ASSERT_EQUAL_INT(1, s.count);
+  // Invalid entries are rejected.
+  r.days = 0;
+  TEST_ASSERT_FALSE(setScheduleEntry(s, -1, r));
+  r.days = 0x1F;
+  snprintf(r.name, sizeof(r.name), "   ");
+  TEST_ASSERT_FALSE(setScheduleEntry(s, -1, r));
+  TEST_ASSERT_EQUAL_INT(1, s.count);
+
+  // Edit replaces in place, trims the name.
+  snprintf(r.name, sizeof(r.name), "  Vitamin D  ");
+  r.hour = 12;
+  r.minute = 30;
+  r.days = 0x1F;
+  TEST_ASSERT_TRUE(setScheduleEntry(s, 0, r));
+  TEST_ASSERT_EQUAL_INT(1, s.count);
+  TEST_ASSERT_EQUAL_STRING("Vitamin D", s.items[0].name);
+  TEST_ASSERT_EQUAL_INT(12, s.items[0].hour);
+  TEST_ASSERT_FALSE(setScheduleEntry(s, 5, r));
+
+  // Fill to 8, then adding a 9th fails.
+  for (int i = s.count; i < kMaxReminders; ++i) {
+    Reminder x;
+    snprintf(x.name, sizeof(x.name), "Med %d", i + 1);
+    x.hour = static_cast<uint8_t>(i);
+    x.days = 0x7F;
+    TEST_ASSERT_TRUE(setScheduleEntry(s, -1, x));
+  }
+  TEST_ASSERT_EQUAL_INT(kMaxReminders, s.count);
+  TEST_ASSERT_FALSE(setScheduleEntry(s, -1, r));
+  // Delete shifts entries down and rejects bad indices.
+  TEST_ASSERT_TRUE(deleteScheduleEntry(s, 0));
+  TEST_ASSERT_EQUAL_INT(kMaxReminders - 1, s.count);
+  TEST_ASSERT_EQUAL_STRING("Med 2", s.items[0].name);
+  TEST_ASSERT_FALSE(deleteScheduleEntry(s, 99));
+  TEST_ASSERT_FALSE(deleteScheduleEntry(s, -1));
+}
+
+void test_status_remap() {
+  Schedule oldS, newS;
+  Reminder a, b, c, d;
+  snprintf(a.name, sizeof(a.name), "A");
+  a.hour = 8; a.days = 0x7F;
+  snprintf(b.name, sizeof(b.name), "B");
+  b.hour = 12; b.days = 0x1F;
+  snprintf(c.name, sizeof(c.name), "C");
+  c.hour = 20; c.days = 0x7F;
+  d = a;
+  snprintf(d.name, sizeof(d.name), "D");
+  setScheduleEntry(oldS, -1, a);
+  setScheduleEntry(oldS, -1, b);
+  setScheduleEntry(oldS, -1, c);
+  uint32_t oldDay[kMaxReminders] = {0};
+  uint8_t oldVal[kMaxReminders] = {0};
+  oldDay[0] = 20261229; oldVal[0] = 1;  // A taken
+  oldDay[1] = 20261229; oldVal[1] = 2;  // B skipped
+
+  // Reordered + one new entry: statuses follow unchanged entries.
+  setScheduleEntry(newS, -1, c);
+  setScheduleEntry(newS, -1, b);
+  setScheduleEntry(newS, -1, d);
+  setScheduleEntry(newS, -1, a);
+  uint32_t newDay[kMaxReminders] = {0};
+  uint8_t newVal[kMaxReminders] = {0};
+  remapStatus(oldS, oldDay, oldVal, newS, newDay, newVal);
+  TEST_ASSERT_EQUAL_UINT32(0, newDay[0]);  // C had none
+  TEST_ASSERT_EQUAL_UINT32(20261229, newDay[1]);  // B skipped
+  TEST_ASSERT_EQUAL_UINT8(2, newVal[1]);
+  TEST_ASSERT_EQUAL_UINT32(0, newDay[2]);  // D is new
+  TEST_ASSERT_EQUAL_UINT32(20261229, newDay[3]);  // A taken
+  TEST_ASSERT_EQUAL_UINT8(1, newVal[3]);
+
+  // Changing B's time makes it a new entry (no carried status).
+  Schedule edited = oldS;
+  edited.items[1].minute = 15;
+  newDay[0] = 99; newVal[0] = 1;
+  remapStatus(oldS, oldDay, oldVal, edited, newDay, newVal);
+  TEST_ASSERT_EQUAL_UINT32(20261229, newDay[0]);
+  TEST_ASSERT_EQUAL_UINT8(1, newVal[0]);
+  TEST_ASSERT_EQUAL_UINT32(0, newDay[1]);
+  TEST_ASSERT_EQUAL_UINT8(0, newVal[1]);
+}
+
 }  // namespace
 
 void setUp() {}
@@ -150,5 +274,9 @@ int main(int, char**) {
   RUN_TEST(test_parse_and_format_schedule);
   RUN_TEST(test_next_dose_and_today);
   RUN_TEST(test_days_label);
+  RUN_TEST(test_name_validation);
+  RUN_TEST(test_time_digits);
+  RUN_TEST(test_entry_add_edit_delete_and_capacity);
+  RUN_TEST(test_status_remap);
   return UNITY_END();
 }

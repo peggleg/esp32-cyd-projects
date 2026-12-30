@@ -98,5 +98,45 @@ int main() {
   empty.now = now;
   medui::draw(empty);
   savePng("tools/preview/out_med_empty.png");
+
+  // On-device editor screens.
+  setLightTheme(true);
+  m = makeModel(now, true);
+  m.screen = medui::Screen::List;
+  medui::draw(m);
+  savePng("tools/preview/out_med_list.png");
+
+  m = makeModel(now, true);
+  m.screen = medui::Screen::Edit;
+  m.editIndex = 0;
+  m.draft = m.sched.items[0];
+  medui::draw(m);
+  savePng("tools/preview/out_med_edit.png");
+
+  m = makeModel(now, true);
+  m.screen = medui::Screen::NamePad;
+  m.editIndex = -1;
+  m.draft = Reminder{};
+  snprintf(m.draft.name, sizeof(m.draft.name), "VITAMIN D3");
+  medui::draw(m);
+  savePng("tools/preview/out_med_name.png");
+
+  m = makeModel(now, true);
+  m.screen = medui::Screen::TimePad;
+  m.editIndex = -1;
+  m.draft = Reminder{};
+  snprintf(m.draft.name, sizeof(m.draft.name), "VITAMIN D3");
+  snprintf(m.timeDigits, sizeof(m.timeDigits), "1230");
+  medui::draw(m);
+  savePng("tools/preview/out_med_time.png");
+
+  m = makeModel(now, true);
+  m.screen = medui::Screen::Days;
+  m.editIndex = -1;
+  m.draft = Reminder{};
+  snprintf(m.draft.name, sizeof(m.draft.name), "VITAMIN D3");
+  m.draft.days = 0x1F;
+  medui::draw(m);
+  savePng("tools/preview/out_med_days.png");
   return 0;
 }
