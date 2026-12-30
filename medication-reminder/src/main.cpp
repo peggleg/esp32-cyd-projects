@@ -1,6 +1,7 @@
 // Medication Reminder - ESP32-024 (2.4" CYD)
-// Offline dose reminders with a phone setup portal; keeps time via NTP and the local zone
-// from the home coordinates. Reminder only - not a medical device.
+// Offline dose reminders with an on-device medication editor plus an optional phone setup
+// portal; keeps time via NTP and the local zone from the home coordinates.
+// Reminder only - not a medical device.
 #include <Arduino.h>
 #include <Preferences.h>
 #include <TFT_eSPI.h>
@@ -9,6 +10,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <vector>
 
 #include "cyd_core.h"
 #include "med_logic.h"
@@ -32,6 +34,10 @@ uint32_t g_lastDrawMs = 0;
 String g_drawKey;
 char g_serialLine[260];
 size_t g_serialLen = 0;
+bool g_deleteArmed = false;
+uint32_t g_deleteArmedUntil = 0;
+
+// ---- NVS -------------------------------------------------------------------
 
 void loadSchedule() {
   Preferences prefs;
@@ -85,17 +91,11 @@ int32_t todayKey() {
   return localDayKey(tm);
 }
 
-void markStatus(int idx, uint8_t status) {
-  if (idx < 0 || idx >= kMaxReminders || idx >= g_sched.count) return;
-  g_statusDay[idx] = static_cast<uint32_t>(todayKey());
-  g_statusVal[idx] = status;
-  saveTaken(idx);
-  Serial.printf("[med] %s: %s\n", g_sched.items[idx].name, status == 1 ? "taken" : "skipped");
-}
+// ---- Model / schedule ------------------------------------------------------
 
 void refreshModel() {
   g_model.light = cyd::isLight();
-  g_model.now = time(nullptr);
+  g_model.now = cyd::clockReady() ? time(nullptr) : 0;
   g_model.haveClock = cyd::clockReady();
   g_model.sched = g_sched;
   for (int i = 0; i < kMaxReminders; ++i) {
@@ -105,10 +105,52 @@ void refreshModel() {
   g_model.next = NextDose{};
   g_model.todayCount = 0;
   if (g_model.haveClock) {
-    g_model.next = nextDose(g_sched, g_model.now, g_statusDay, g_statusVal);
-    g_model.todayCount = todaysDoses(g_sched, g_model.now, g_model.todayIdx, kMaxReminders);
+    g_model.next = nextDose(g_sched, time(nullptr), g_statusDay, g_statusVal);
+    g_model.todayCount = todaysDoses(g_sched, time(nullptr), g_model.todayIdx, kMaxReminders);
   }
+  g_model.deleteArmed = g_deleteArmed;
 }
+
+void disarmDelete() {
+  g_deleteArmed = false;
+  g_deleteArmedUntil = 0;
+  g_model.deleteArmed = false;
+}
+
+void moveTo(medui::Screen screen) {
+  disarmDelete();
+  g_model.screen = screen;
+  g_drawKey = "";
+}
+
+void markStatus(int idx, uint8_t status) {
+  if (idx < 0 || idx >= kMaxReminders || idx >= g_sched.count) return;
+  g_statusDay[idx] = static_cast<uint32_t>(todayKey());
+  g_statusVal[idx] = status;
+  saveTaken(idx);
+  Serial.printf("[med] %s: %s\n", g_sched.items[idx].name, status == 1 ? "taken" : "skipped");
+}
+
+// Replaces the schedule, carries today's taken/skipped marks across by matching entries
+// (name + time + days), and persists both the schedule and the status slots.
+void commitSchedule(const Schedule& next) {
+  uint32_t newDay[kMaxReminders] = {0};
+  uint8_t newVal[kMaxReminders] = {0};
+  remapStatus(g_sched, g_statusDay, g_statusVal, next, newDay, newVal);
+  g_sched = next;
+  for (int i = 0; i < kMaxReminders; ++i) {
+    g_statusDay[i] = newDay[i];
+    g_statusVal[i] = newVal[i];
+    saveTaken(i);
+  }
+  char text[240] = "";
+  formatSchedule(g_sched, text, sizeof(text));
+  saveScheduleText(String(text));
+  refreshModel();
+  g_drawKey = "";
+}
+
+// ---- Setup portal ----------------------------------------------------------
 
 void showPortal(const char* apName, const char* ip) {
   Serial.printf("[portal] AP '%s' at %s\n", apName ? apName : "?", ip ? ip : "?");
@@ -186,12 +228,10 @@ void applyPortalFields(const std::vector<String>& values) {
     r.days = mask;
     r.enabled = true;
   }
-  g_sched = tmp;
-  char text[240] = "";
-  formatSchedule(g_sched, text, sizeof(text));
-  saveScheduleText(text);
+  commitSchedule(tmp);
   Serial.printf("[med] portal schedule saved: %d reminder(s)\n", g_sched.count);
   g_model.message[0] = 0;
+  g_drawKey = "";
 }
 
 void buildPortalFields() {
@@ -250,14 +290,15 @@ void applyPortalSchedule(const char* text) {
     snprintf(g_model.message, sizeof(g_model.message), "Schedule not understood - unchanged");
     return;
   }
-  g_sched = empty ? Schedule{} : tmp;
-  saveScheduleText(text ? text : "");
+  commitSchedule(empty ? Schedule{} : tmp);
   Serial.printf("[med] schedule saved: %d reminder(s)\n", g_sched.count);
   g_model.message[0] = 0;
+  g_drawKey = "";
 }
 
 bool openSetup() {
   g_model.message[0] = 0;
+  moveTo(medui::Screen::Main);
   const bool ok = reopenSetupPortal(g_portal, showPortal, 180);
   float lat = 0.0f, lon = 0.0f;
   if (loadLocation(lat, lon)) {
@@ -272,11 +313,104 @@ bool openSetup() {
   return ok;
 }
 
+// ---- On-device editor ------------------------------------------------------
+
+void beginAdd() {
+  g_model.message[0] = 0;
+  if (g_sched.count >= kMaxReminders) {
+    snprintf(g_model.message, sizeof(g_model.message), "%d entries max", kMaxReminders);
+    refreshModel();
+    g_drawKey = "";
+    return;
+  }
+  g_model.editIndex = -1;
+  g_model.draft = Reminder{};
+  g_model.draft.hour = 8;
+  g_model.draft.minute = 0;
+  g_model.draft.days = 0x7F;
+  g_model.draft.name[0] = 0;
+  g_model.timeDigits[0] = 0;
+  moveTo(medui::Screen::Edit);
+}
+
+void beginEdit(int idx) {
+  if (idx < 0 || idx >= g_sched.count) return;
+  g_model.message[0] = 0;
+  g_model.editIndex = idx;
+  g_model.draft = g_sched.items[idx];
+  g_model.draft.enabled = true;
+  g_model.timeDigits[0] = 0;
+  moveTo(medui::Screen::Edit);
+}
+
+void saveDraft() {
+  Reminder r = g_model.draft;
+  trimName(r.name);
+  if (!validReminder(r)) {
+    snprintf(g_model.message, sizeof(g_model.message), "Enter a name and pick at least one day");
+    refreshModel();
+    g_drawKey = "";
+    return;
+  }
+  Schedule tmp = g_sched;
+  if (!setScheduleEntry(tmp, g_model.editIndex, r)) {
+    snprintf(g_model.message, sizeof(g_model.message), "Could not save entry (max %d)", kMaxReminders);
+    refreshModel();
+    g_drawKey = "";
+    return;
+  }
+  const bool adding = g_model.editIndex < 0;
+  commitSchedule(tmp);
+  g_model.message[0] = 0;
+  Serial.printf("[med] %s: %s %02u:%02u days=0x%02X (%d total)\n", adding ? "added" : "updated",
+                r.name, r.hour, r.minute, r.days, g_sched.count);
+  g_model.editIndex = -1;
+  moveTo(medui::Screen::List);
+  refreshModel();
+}
+
+void deleteDraft() {
+  if (g_model.editIndex < 0 || g_model.editIndex >= g_sched.count) return;
+  const int idx = g_model.editIndex;
+  Schedule tmp = g_sched;
+  const char* name = g_sched.items[idx].name;
+  deleteScheduleEntry(tmp, idx);
+  commitSchedule(tmp);
+  Serial.printf("[med] deleted #%d %s (%d total)\n", idx + 1, name, g_sched.count);
+  g_model.editIndex = -1;
+  g_model.message[0] = 0;
+  moveTo(medui::Screen::List);
+  refreshModel();
+}
+
+// ---- Serial console (debug / tests) ---------------------------------------
+
 void processSerialLine(const char* line) {
   if (strncmp(line, "schedule ", 9) == 0) {
     applyPortalSchedule(line + 9);
-    refreshModel();
-    g_drawKey = "";
+  } else if (strncmp(line, "add ", 4) == 0) {
+    Schedule one;
+    if (!parseSchedule(line + 4, one) || one.count != 1) {
+      Serial.println("[med] add syntax: add Name HH:MM days");
+    } else {
+      Schedule tmp = g_sched;
+      if (setScheduleEntry(tmp, -1, one.items[0])) {
+        commitSchedule(tmp);
+        Serial.printf("[med] added: %s %02u:%02u (%d total)\n", one.items[0].name,
+                      one.items[0].hour, one.items[0].minute, g_sched.count);
+      } else {
+        Serial.println("[med] add failed (invalid or full)");
+      }
+    }
+  } else if (strncmp(line, "delete ", 7) == 0) {
+    const int idx = atoi(line + 7) - 1;
+    Schedule tmp = g_sched;
+    if (deleteScheduleEntry(tmp, idx)) {
+      commitSchedule(tmp);
+      Serial.printf("[med] deleted #%d (%d total)\n", idx + 1, g_sched.count);
+    } else {
+      Serial.println("[med] delete failed (bad index)");
+    }
   } else if (strncmp(line, "taken ", 6) == 0 || strncmp(line, "skip ", 5) == 0) {
     const bool isTaken = line[0] == 't';
     const int n = atoi(isTaken ? line + 6 : line + 5);
@@ -313,6 +447,8 @@ void pollSerial() {
   }
 }
 
+// ---- Touch -----------------------------------------------------------------
+
 void handleTap() {
   int x = 0, y = 0;
   if (!cyd::tap(x, y)) return;
@@ -331,52 +467,209 @@ void handleTap() {
     g_drawKey = "";
     return;
   }
-  if (medui::setupHit(x, y)) {
-    cyd::suppressTouch(240);
-    openSetup();
-    return;
-  }
-  if (!g_model.haveClock || g_sched.count == 0) return;
-  if (g_model.next.index >= 0 && g_model.next.today) {
-    if (medui::takenHit(x, y)) {
-      markStatus(g_model.next.index, 1);
-      cyd::suppressTouch(240);
-      refreshModel();
+
+  switch (g_model.screen) {
+    case medui::Screen::Main: {
+      if (medui::medsHit(x, y)) {
+        cyd::suppressTouch(220);
+        moveTo(medui::Screen::List);
+        return;
+      }
+      if (medui::setupHit(x, y)) {
+        cyd::suppressTouch(240);
+        openSetup();
+        return;
+      }
+      if (!g_model.haveClock || g_sched.count == 0) return;
+      if (g_model.next.index >= 0 && g_model.next.today) {
+        if (medui::takenHit(x, y)) {
+          markStatus(g_model.next.index, 1);
+          cyd::suppressTouch(240);
+          refreshModel();
+          g_drawKey = "";
+          return;
+        }
+        if (g_model.next.overdue && medui::skipHit(x, y)) {
+          markStatus(g_model.next.index, 2);
+          cyd::suppressTouch(240);
+          refreshModel();
+          g_drawKey = "";
+          return;
+        }
+      }
+      const int row = medui::todayRowHit(x, y);
+      if (row >= 0 && row < g_model.todayCount && row < 4) {
+        const int ri = g_model.todayIdx[row];
+        const int32_t key = todayKey();
+        const uint8_t st = g_model.statusDay[ri] == static_cast<uint32_t>(key) ? g_model.statusVal[ri] : 0;
+        if (st == 0) {
+          markStatus(ri, 1);
+          cyd::suppressTouch(240);
+          refreshModel();
+          g_drawKey = "";
+        }
+      }
+      return;
+    }
+    case medui::Screen::List: {
+      if (medui::backHit(x, y)) {
+        cyd::suppressTouch(220);
+        moveTo(medui::Screen::Main);
+        return;
+      }
+      const int row = medui::listRowHit(x, y);
+      if (row >= 0) {
+        if (row < g_sched.count) {
+          cyd::suppressTouch(220);
+          beginEdit(row);
+        }
+        return;
+      }
+      if (medui::listAddHit(x, y)) {
+        cyd::suppressTouch(220);
+        beginAdd();
+        return;
+      }
+      return;
+    }
+    case medui::Screen::Edit: {
+      if (medui::backHit(x, y)) {
+        cyd::suppressTouch(220);
+        g_model.editIndex = -1;
+        moveTo(medui::Screen::List);
+        return;
+      }
+      if (medui::editNameHit(x, y)) {
+        cyd::suppressTouch(160);
+        moveTo(medui::Screen::NamePad);
+        return;
+      }
+      if (medui::editTimeHit(x, y)) {
+        cyd::suppressTouch(160);
+        g_model.timeDigits[0] = 0;
+        moveTo(medui::Screen::TimePad);
+        return;
+      }
+      if (medui::editDaysHit(x, y)) {
+        cyd::suppressTouch(160);
+        moveTo(medui::Screen::Days);
+        return;
+      }
+      if (medui::saveHit(x, y)) {
+        cyd::suppressTouch(240);
+        saveDraft();
+        return;
+      }
+      if (g_model.editIndex >= 0 && medui::deleteHit(x, y)) {
+        if (!g_deleteArmed) {
+          g_deleteArmed = true;
+          g_deleteArmedUntil = millis() + 3000;
+          refreshModel();
+          g_drawKey = "";
+        } else {
+          cyd::suppressTouch(240);
+          deleteDraft();
+        }
+      }
+      return;
+    }
+    case medui::Screen::NamePad: {
+      if (medui::backHit(x, y)) {
+        cyd::suppressTouch(160);
+        moveTo(medui::Screen::Edit);
+        return;
+      }
+      const int k = medui::keypadHit(x, y);
+      if (k < 0) return;
+      if (k == 129) {
+        moveTo(medui::Screen::Edit);
+      } else if (k == 128) {
+        const size_t n = strlen(g_model.draft.name);
+        if (n > 0) g_model.draft.name[n - 1] = 0;
+      } else if (k >= 32 && k < 127) {
+        const size_t n = strlen(g_model.draft.name);
+        if (n < kReminderNameLen - 1) {
+          g_model.draft.name[n] = static_cast<char>(k);
+          g_model.draft.name[n + 1] = 0;
+        }
+      }
+      cyd::suppressTouch(110);
       g_drawKey = "";
       return;
     }
-    if (g_model.next.overdue && medui::skipHit(x, y)) {
-      markStatus(g_model.next.index, 2);
-      cyd::suppressTouch(240);
-      refreshModel();
+    case medui::Screen::TimePad: {
+      if (medui::backHit(x, y)) {
+        cyd::suppressTouch(160);
+        moveTo(medui::Screen::Edit);
+        return;
+      }
+      const int k = medui::timeKeyHit(x, y);
+      if (k < 0) return;
+      if (k == 11) {
+        uint8_t h = 0, m = 0;
+        if (parseTimeDigits(g_model.timeDigits, h, m)) {
+          g_model.draft.hour = h;
+          g_model.draft.minute = m;
+          moveTo(medui::Screen::Edit);
+        }
+      } else if (k == 10) {
+        const size_t n = strlen(g_model.timeDigits);
+        if (n > 0) g_model.timeDigits[n - 1] = 0;
+      } else if (k >= 0 && k <= 9) {
+        const size_t n = strlen(g_model.timeDigits);
+        if (n < 4) {
+          g_model.timeDigits[n] = static_cast<char>('0' + k);
+          g_model.timeDigits[n + 1] = 0;
+        }
+      }
+      cyd::suppressTouch(110);
       g_drawKey = "";
       return;
     }
-  }
-  const int row = medui::todayRowHit(x, y);
-  if (row >= 0 && row < g_model.todayCount && row < 4) {
-    const int ri = g_model.todayIdx[row];
-    const int32_t key = todayKey();
-    const uint8_t st = g_model.statusDay[ri] == static_cast<uint32_t>(key) ? g_model.statusVal[ri] : 0;
-    if (st == 0) {
-      markStatus(ri, 1);
-      cyd::suppressTouch(240);
-      refreshModel();
+    case medui::Screen::Days: {
+      if (medui::backHit(x, y)) {
+        cyd::suppressTouch(150);
+        moveTo(medui::Screen::Edit);
+        return;
+      }
+      const int p = medui::daysPresetHit(x, y);
+      if (p == 0) g_model.draft.days = 0x7F;
+      else if (p == 1) g_model.draft.days = 0x1F;
+      else if (p == 2) g_model.draft.days = 0x60;
+      const int d = medui::daysDayHit(x, y);
+      if (d >= 0) g_model.draft.days ^= static_cast<uint8_t>(1u << d);
+      if (medui::daysDoneHit(x, y) && g_model.draft.days != 0) {
+        cyd::suppressTouch(150);
+        moveTo(medui::Screen::Edit);
+        return;
+      }
+      cyd::suppressTouch(120);
       g_drawKey = "";
+      return;
     }
   }
 }
 
 void drawIfNeeded(bool force = false) {
-  char key[220];
-  snprintf(key, sizeof(key), "%ld|%d|%d|%d|%d|%ld|%d|%d|%s", static_cast<long>(g_model.now / 60),
-           g_model.haveClock ? 1 : 0, g_model.light ? 1 : 0, g_model.sched.count,
-           g_model.next.index, static_cast<long>(g_model.next.due), g_model.next.overdue ? 1 : 0,
-           g_model.todayCount, g_model.message);
+  char key[320];
+  size_t off = 0;
+  auto add = [&](const char* fmt, auto... args) {
+    if (off >= sizeof(key)) return;
+    const int w = snprintf(key + off, sizeof(key) - off, fmt, args...);
+    if (w > 0) {
+      off += static_cast<size_t>(w);
+      if (off >= sizeof(key)) off = sizeof(key) - 1;
+    }
+  };
+  add("%ld|%d|%d|%d|%d|%ld|%d|%d|%s", static_cast<long>(g_model.now / 60),
+      g_model.haveClock ? 1 : 0, g_model.light ? 1 : 0, g_model.sched.count, g_model.next.index,
+      static_cast<long>(g_model.next.due), g_model.next.overdue ? 1 : 0, g_model.todayCount,
+      g_model.message);
+  add("|%d|%d|%d|%s|%u|%u|%u|%s", static_cast<int>(g_model.screen), g_model.editIndex,
+      g_model.deleteArmed ? 1 : 0, g_model.draft.name, g_model.draft.hour, g_model.draft.minute,
+      g_model.draft.days, g_model.timeDigits);
   for (int i = 0; i < kMaxReminders; ++i) {
-    char part[24];
-    snprintf(part, sizeof(part), "|%u:%u", g_model.statusDay[i], g_model.statusVal[i]);
-    if (strlen(key) + strlen(part) + 1 < sizeof(key)) strcat(key, part);
+    add("|%u:%u", g_model.statusDay[i], g_model.statusVal[i]);
   }
   const uint32_t nowMs = millis();
   if (!force && g_drawKey == key) return;
@@ -408,6 +701,7 @@ void setup() {
                 static_cast<double>(g_lon), g_tzName);
   // A schedule submitted during initial provisioning was saved by the portal callback.
   loadSchedule();
+  loadTaken();
 
   medui::drawBoot("Med Reminder", "Setting the clock...");
   const uint32_t clockStart = millis();
@@ -424,6 +718,10 @@ void setup() {
 void loop() {
   pollSerial();
   handleTap();
+  if (g_deleteArmed && static_cast<int32_t>(millis() - g_deleteArmedUntil) >= 0) {
+    disarmDelete();
+    g_drawKey = "";
+  }
   const bool wasClock = g_model.haveClock;
   refreshModel();
   if (wasClock != g_model.haveClock) g_drawKey = "";

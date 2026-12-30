@@ -51,3 +51,23 @@ int todaysDoses(const Schedule& s, time_t now, int outIdx[], int maxOut);
 
 // True when both unix times fall on the same local calendar day.
 bool sameLocalDay(time_t a, time_t b);
+
+// --- on-device editor helpers -------------------------------------------------
+
+// Trims leading/trailing spaces in place.
+void trimName(char* name);
+// Non-empty (after trim) and shorter than kReminderNameLen.
+bool validName(const char* name);
+// Valid name, at least one day selected and a valid 24-hour time.
+bool validReminder(const Reminder& r);
+// Adds (index < 0) or replaces (index >= 0) a validated entry. Fails when full or invalid.
+bool setScheduleEntry(Schedule& s, int index, const Reminder& r);
+// Removes an entry and shifts later ones down.
+bool deleteScheduleEntry(Schedule& s, int index);
+// Carries taken/skipped state across an edit by matching unchanged entries
+// (name + time + days); new or changed entries get status 0.
+void remapStatus(const Schedule& oldSched, const uint32_t oldDay[kMaxReminders],
+                 const uint8_t oldVal[kMaxReminders], const Schedule& newSched,
+                 uint32_t newDay[kMaxReminders], uint8_t newVal[kMaxReminders]);
+// Parses four keypad digits as HHMM in 24-hour form (e.g. "0830" -> 8:30).
+bool parseTimeDigits(const char digits[5], uint8_t& hour, uint8_t& minute);

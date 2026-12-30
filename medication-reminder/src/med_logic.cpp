@@ -248,3 +248,89 @@ bool sameLocalDay(time_t a, time_t b) {
   toLocal(b, tb);
   return localDayKey(ta) == localDayKey(tb);
 }
+
+void trimName(char* name) {
+  if (!name) return;
+  char* start = name;
+  while (*start && isspace(static_cast<unsigned char>(*start))) ++start;
+  size_t len = strlen(start);
+  while (len > 0 && isspace(static_cast<unsigned char>(start[len - 1]))) --len;
+  if (start != name) memmove(name, start, len);
+  name[len] = 0;
+}
+
+bool validName(const char* name) {
+  if (!name) return false;
+  const char* start = name;
+  while (*start && isspace(static_cast<unsigned char>(*start))) ++start;
+  const char* end = start + strlen(start);
+  while (end > start && isspace(static_cast<unsigned char>(end[-1]))) --end;
+  const size_t len = static_cast<size_t>(end - start);
+  return len > 0 && len < kReminderNameLen;
+}
+
+bool validReminder(const Reminder& r) {
+  return validName(r.name) && r.days != 0 && r.hour < 24 && r.minute < 60;
+}
+
+bool setScheduleEntry(Schedule& s, int index, const Reminder& rIn) {
+  Reminder r = rIn;
+  trimName(r.name);
+  if (!validReminder(r)) return false;
+  r.enabled = true;
+  if (index < 0) {
+    if (s.count >= kMaxReminders) return false;
+    s.items[s.count++] = r;
+    return true;
+  }
+  if (index >= s.count) return false;
+  s.items[index] = r;
+  return true;
+}
+
+bool deleteScheduleEntry(Schedule& s, int index) {
+  if (index < 0 || index >= s.count) return false;
+  for (int i = index; i + 1 < s.count; ++i) s.items[i] = s.items[i + 1];
+  s.items[s.count - 1] = Reminder{};
+  --s.count;
+  return true;
+}
+
+void remapStatus(const Schedule& oldSched, const uint32_t oldDay[kMaxReminders],
+                 const uint8_t oldVal[kMaxReminders], const Schedule& newSched,
+                 uint32_t newDay[kMaxReminders], uint8_t newVal[kMaxReminders]) {
+  bool used[kMaxReminders] = {false};
+  for (int i = 0; i < kMaxReminders; ++i) {
+    newDay[i] = 0;
+    newVal[i] = 0;
+  }
+  for (int j = 0; j < newSched.count && j < kMaxReminders; ++j) {
+    const Reminder& nr = newSched.items[j];
+    for (int k = 0; k < oldSched.count && k < kMaxReminders; ++k) {
+      if (used[k]) continue;
+      const Reminder& orr = oldSched.items[k];
+      if (orr.hour == nr.hour && orr.minute == nr.minute && orr.days == nr.days &&
+          strcmp(orr.name, nr.name) == 0) {
+        newDay[j] = oldDay[k];
+        newVal[j] = oldVal[k];
+        used[k] = true;
+        break;
+      }
+    }
+  }
+}
+
+bool parseTimeDigits(const char digits[5], uint8_t& hour, uint8_t& minute) {
+  if (!digits || strlen(digits) != 4) return false;
+  int d[4];
+  for (int i = 0; i < 4; ++i) {
+    if (digits[i] < '0' || digits[i] > '9') return false;
+    d[i] = digits[i] - '0';
+  }
+  const int h = d[0] * 10 + d[1];
+  const int m = d[2] * 10 + d[3];
+  if (h > 23 || m > 59) return false;
+  hour = static_cast<uint8_t>(h);
+  minute = static_cast<uint8_t>(m);
+  return true;
+}
