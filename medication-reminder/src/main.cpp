@@ -12,6 +12,8 @@
 #include <cstring>
 #include <vector>
 
+#include <alarm_pattern.h>
+
 #include "cyd_core.h"
 #include "med_logic.h"
 #include "provisioning.h"
@@ -36,6 +38,14 @@ char g_serialLine[260];
 size_t g_serialLen = 0;
 bool g_deleteArmed = false;
 uint32_t g_deleteArmedUntil = 0;
+
+// Med alarm: triple beep every 30 s for up to 5 min; visual pulse always runs alongside.
+ToneAlarm g_medAlarm;
+bool g_alarmKeyValid = false;
+int g_alarmKeyIdx = -1;
+time_t g_alarmKeyDue = 0;
+bool g_toneSounding = false;
+bool g_alarmEndLogged = false;
 
 // ---- NVS -------------------------------------------------------------------
 
@@ -148,6 +158,63 @@ void commitSchedule(const Schedule& next) {
   saveScheduleText(String(text));
   refreshModel();
   g_drawKey = "";
+}
+
+void stopTone() {
+  if (g_toneSounding) {
+    cyd::toneOff();
+    g_toneSounding = false;
+  }
+}
+
+void pauseAlarmForBlocking() {
+  g_medAlarm.stop();
+  stopTone();
+  g_alarmKeyValid = false;
+  g_alarmEndLogged = false;
+  g_model.alarmActive = false;
+  g_model.alarmPhase = false;
+}
+
+void updateAlarm(uint32_t nowMs) {
+  const bool overdue =
+      g_model.haveClock && g_model.next.index >= 0 && g_model.next.overdue && g_model.next.today;
+  if (!overdue) {
+    stopTone();
+    if (g_alarmKeyValid || g_medAlarm.active()) g_medAlarm.stop();
+    g_alarmKeyValid = false;
+    g_alarmEndLogged = false;
+    g_model.alarmActive = false;
+    g_model.alarmPhase = false;
+    return;
+  }
+
+  const bool newKey = !g_alarmKeyValid || g_alarmKeyIdx != g_model.next.index ||
+                      g_alarmKeyDue != g_model.next.due;
+  if (newKey) {
+    g_alarmKeyValid = true;
+    g_alarmKeyIdx = g_model.next.index;
+    g_alarmKeyDue = g_model.next.due;
+    g_alarmEndLogged = false;
+    g_medAlarm.start(nowMs);
+    const Reminder& r = g_sched.items[g_model.next.index];
+    Serial.printf("[alarm] due: %s %02u:%02u - beep every 30 s, up to 5 min\n", r.name, r.hour,
+                  r.minute);
+  }
+
+  const bool tone = g_medAlarm.update(nowMs);
+  if (tone && !g_toneSounding) {
+    cyd::toneOn();
+    g_toneSounding = true;
+  } else if (!tone && g_toneSounding) {
+    stopTone();
+  }
+  g_model.alarmActive = g_medAlarm.active();
+  g_model.alarmPhase = g_model.alarmActive && (((nowMs / 500u) & 1u) != 0);
+  if (g_alarmKeyValid && !g_medAlarm.active() && !g_alarmEndLogged) {
+    g_alarmEndLogged = true;
+    Serial.println("[alarm] 5-minute window ended");
+  }
 }
 
 // ---- Setup portal ----------------------------------------------------------
@@ -330,6 +397,7 @@ void beginAdd() {
   g_model.draft.days = 0x7F;
   g_model.draft.name[0] = 0;
   g_model.timeDigits[0] = 0;
+  g_model.shift = true;  // start new names with a capital
   moveTo(medui::Screen::Edit);
 }
 
@@ -340,6 +408,7 @@ void beginEdit(int idx) {
   g_model.draft = g_sched.items[idx];
   g_model.draft.enabled = true;
   g_model.timeDigits[0] = 0;
+  g_model.shift = false;
   moveTo(medui::Screen::Edit);
 }
 
@@ -454,6 +523,7 @@ void handleTap() {
   if (!cyd::tap(x, y)) return;
   refreshModel();
   if (medui::calHit(x, y)) {
+    pauseAlarmForBlocking();
     cyd::recalibrateTouch();
     cyd::suppressTouch(350);
     refreshModel();
@@ -477,6 +547,7 @@ void handleTap() {
       }
       if (medui::setupHit(x, y)) {
         cyd::suppressTouch(240);
+        pauseAlarmForBlocking();
         openSetup();
         return;
       }
@@ -581,16 +652,23 @@ void handleTap() {
       }
       const int k = medui::keypadHit(x, y);
       if (k < 0) return;
-      if (k == 129) {
+      if (k == 130) {
+        g_model.shift = !g_model.shift;  // SHIFT toggles upper/lower case
+      } else if (k == 129) {
         moveTo(medui::Screen::Edit);
       } else if (k == 128) {
         const size_t n = strlen(g_model.draft.name);
         if (n > 0) g_model.draft.name[n - 1] = 0;
       } else if (k >= 32 && k < 127) {
+        char ch = static_cast<char>(k);
+        if (ch >= 'A' && ch <= 'Z' && !g_model.shift) ch = static_cast<char>(ch - 'A' + 'a');
         const size_t n = strlen(g_model.draft.name);
         if (n < kReminderNameLen - 1) {
-          g_model.draft.name[n] = static_cast<char>(k);
+          g_model.draft.name[n] = ch;
           g_model.draft.name[n + 1] = 0;
+          // Phone-style case: a letter drops to lowercase, a space re-shifts the next word.
+          if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z')) g_model.shift = false;
+          else if (ch == ' ') g_model.shift = true;
         }
       }
       cyd::suppressTouch(110);
@@ -665,8 +743,9 @@ void drawIfNeeded(bool force = false) {
       g_model.haveClock ? 1 : 0, g_model.light ? 1 : 0, g_model.sched.count, g_model.next.index,
       static_cast<long>(g_model.next.due), g_model.next.overdue ? 1 : 0, g_model.todayCount,
       g_model.message);
-  add("|%d|%d|%d|%s|%u|%u|%u|%s", static_cast<int>(g_model.screen), g_model.editIndex,
-      g_model.deleteArmed ? 1 : 0, g_model.draft.name, g_model.draft.hour, g_model.draft.minute,
+  add("|%d|%d|%d|%d|%d|%d|%s|%u|%u|%u|%s", static_cast<int>(g_model.screen), g_model.editIndex,
+      g_model.deleteArmed ? 1 : 0, g_model.shift ? 1 : 0, g_model.alarmActive ? 1 : 0,
+      g_model.alarmPhase ? 1 : 0, g_model.draft.name, g_model.draft.hour, g_model.draft.minute,
       g_model.draft.days, g_model.timeDigits);
   for (int i = 0; i < kMaxReminders; ++i) {
     add("|%u:%u", g_model.statusDay[i], g_model.statusVal[i]);
@@ -725,6 +804,7 @@ void loop() {
   const bool wasClock = g_model.haveClock;
   refreshModel();
   if (wasClock != g_model.haveClock) g_drawKey = "";
+  updateAlarm(millis());
   drawIfNeeded();
   delay(20);
 }

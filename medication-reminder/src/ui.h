@@ -36,6 +36,11 @@ struct Model {
   Reminder draft;
   char timeDigits[5] = "";  // up to 4 keypad digits for TimePad
   bool deleteArmed = false;
+  bool shift = true;  // name keyboard: next letter uppercase
+
+  // Alarm state (pulsing due card + audible tone).
+  bool alarmActive = false;
+  bool alarmPhase = false;
 };
 
 void begin(TFT_eSPI* display);
@@ -62,7 +67,8 @@ bool editTimeHit(int x, int y);
 bool editDaysHit(int x, int y);
 bool saveHit(int x, int y);
 bool deleteHit(int x, int y);
-// Name keyboard: printable char (32..126), 128 = DEL, 129 = OK, -1 = none.
+// Name keyboard: printable char (letters return uppercase; caller applies shift),
+// 128 = DEL, 129 = OK, 130 = SHIFT, -1 = none.
 int keypadHit(int x, int y);
 // Time keypad: 0..9 digit, 10 = DEL, 11 = OK, -1 = none.
 int timeKeyHit(int x, int y);

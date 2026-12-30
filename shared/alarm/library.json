@@ -1,0 +1,8 @@
+{
+  "name": "alarm",
+  "version": "0.1.0",
+  "description": "Non-blocking repeating beep alarm pattern (pure logic, host-tested).",
+  "frameworks": "*",
+  "platforms": "*",
+  "build": { "srcDir": "src" }
+}

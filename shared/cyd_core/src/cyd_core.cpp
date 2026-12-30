@@ -17,6 +17,20 @@ bool g_light = true;
 uint32_t g_suppressTapUntil = 0;
 char g_tzName[40] = "UTC";
 
+// Speaker amp input is GPIO26 on both CYD boards (P4 speaker socket).
+constexpr int kTonePin = 26;
+constexpr int kToneChannel = 7;
+constexpr uint32_t kToneFreqHz = 2200;
+bool g_toneReady = false;
+
+void ensureToneReady() {
+  if (g_toneReady) return;
+  ledcSetup(kToneChannel, kToneFreqHz, 8);
+  ledcAttachPin(kTonePin, kToneChannel);
+  ledcWrite(kToneChannel, 0);
+  g_toneReady = true;
+}
+
 bool loadTouchCal(uint16_t cal[5]) {
   Preferences prefs;
   if (!prefs.begin(kNvsTouch, true)) return false;
@@ -177,6 +191,16 @@ bool localNow(struct tm& out) {
   if (now < 1700000000) return false;
   localtime_r(&now, &out);
   return true;
+}
+
+void toneOn(uint8_t duty) {
+  ensureToneReady();
+  ledcWrite(kToneChannel, duty);
+}
+
+void toneOff() {
+  if (!g_toneReady) return;
+  ledcWrite(kToneChannel, 0);
 }
 
 }  // namespace cyd

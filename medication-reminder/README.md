@@ -6,9 +6,9 @@ medication editor (plus an optional phone setup portal). **Reminder only - not a
 device.** It does not check doses, interactions or refills; always follow your prescriber's
 instructions.
 
-| Next dose | Dose due | Dark theme |
-| --- | --- | --- |
-| ![next dose](tools/preview/out_med.png) | ![due](tools/preview/out_med_due.png) | ![dark](tools/preview/out_med_dark.png) |
+| Next dose | Dose due | Alarm pulse | Dark theme |
+| --- | --- | --- | --- |
+| ![next dose](tools/preview/out_med.png) | ![due](tools/preview/out_med_due.png) | ![alarm](tools/preview/out_med_alarm.png) | ![dark](tools/preview/out_med_dark.png) |
 
 | Medications list | Edit entry | Name keyboard |
 | --- | --- | --- |
@@ -28,7 +28,7 @@ panel), flashed at offset `0x0`:
   `medication-reminder-2.4.bin` at flash address `0x0` and click Program.
 - Command line: `esptool.py --chip esp32 --port COMx write_flash 0x0 medication-reminder-2.4.bin`
 
-SHA-256: `ea75bbb3ffe0e751dd19a230281f65eae70f2966bb3f34015e177e0a5d85f02c`
+SHA-256: `1a4a7e2a5978044f731064592fc9cc571a062b9fa1334f19d5e4f00797056475`
 
 A 2.8" (ESP32-2432S028) image is not included yet.
 
@@ -56,16 +56,31 @@ calibration again; **DARK** / **LIGHT** switches theme.
   `SKIPPED`; tap a pending row to mark it taken.
 - When all of today's doses are done, the next dose rolls over to the next scheduled day.
 - Taken/skipped marks are kept per reminder and local calendar day, and survive restarts.
-- No audible alarm is produced by the 2.4" build (visual reminder only). If the device is
-  powered off or rebooting, no reminder is shown.
+- If the device is powered off or rebooting, no reminder is shown.
+
+### Alarm and optional speaker
+
+When a dose becomes due/overdue, the **DOSE DUE** card pulses red/white at about 2 Hz and a
+triple beep sounds every 30 seconds for up to 5 minutes, or until you tap **TAKEN** or
+**SKIP**. The visual pulse runs whether or not a speaker is connected; after the 5-minute
+window the card stays in its static red due state until handled.
+
+The speaker output is optional. Both CYD boards have a small amplifier on GPIO26 leading
+to a 2-pin speaker socket (labelled `P4`; 1.25 mm or PH2.0 depending on board revision —
+check the pitch before buying a plug). Connect an **8 Ω speaker** there to hear the alarm;
+nothing needs to be connected for the firmware to work, and plugging in a speaker later
+needs no reflash. Do not connect a speaker directly to a GPIO pin without the amplifier.
+All alarm timing is non-blocking, so touch and redraws keep working while it beeps.
 
 ### Adding or changing medications on the device
 
 Tap **MEDS** on the home screen. The list shows every entry (name, time, days). Tap a row
 to edit it, or **+ ADD MEDICATION** to create one. The editor has three rows:
 
-- **Name** — opens an on-screen keyboard: A-Z, 0-9, space, `-`, `DEL`, `OK`; up to 21
-  characters.
+- **Name** — opens an on-screen keyboard: A-Z/a-z, 0-9, space, `-`, `DEL`, `OK`; up to 21
+  characters. It has a **SHIFT** key for upper/lower case: new entries start shifted (first
+  letter uppercase), typing a letter drops to lowercase, a space shifts the next word and
+  SHIFT toggles manually; key labels show the current case and names keep their typed case.
 - **Time** — opens a numeric keypad: type four digits in 24-hour form (e.g. `0800`,
   `1230`) and tap `OK`; `OK` only accepts valid times.
 - **Days** — presets `Daily`, `Weekdays`, `Weekends`, plus individual Mon-Sun toggles;
@@ -94,7 +109,7 @@ all entries, `taken N` / `skip N` mark entry N (1-based) for today.
 
 ```bash
 pio run -e esp32dev -t upload    # build and flash (2.4" CYD)
-pio test -e native               # 8 host tests (schedule, next dose, editor validation, status remap)
+pio test -e native               # 10 host tests (schedule, next dose, editor, status remap, alarm pattern, case)
 ```
 
 Desktop preview renderer:
