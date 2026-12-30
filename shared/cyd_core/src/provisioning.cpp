@@ -44,6 +44,7 @@ bool portalPass(const PortalSpec& spec, const PortalScreenFn& showPortalScreen, 
   if (spec.hostname) wm.setHostname(spec.hostname);
   wm.setConnectTimeout(15);
   wm.setConfigPortalTimeout(timeoutSec);
+  if (!spec.headHtml.empty()) wm.setCustomHeadElement(spec.headHtml.c_str());
 
   WiFiManagerParameter pLat("lat", "Home latitude (e.g. 51.4700)", latBuf, 15);
   WiFiManagerParameter pLon("lon", "Home longitude (e.g. -0.4500)", lonBuf, 15);

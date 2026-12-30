@@ -12,6 +12,10 @@ namespace {
 TFT_eSPI* g_tft = nullptr;
 
 constexpr int BACK_X = 6, BACK_Y = 2, BACK_W = 74, BACK_H = 20;
+constexpr int TODAY_PREV_X = 196, TODAY_PREV_Y = 123, TODAY_PREV_W = 22, TODAY_PREV_H = 14;
+constexpr int TODAY_NEXT_X = 290, TODAY_NEXT_Y = 123, TODAY_NEXT_W = 22, TODAY_NEXT_H = 14;
+constexpr int LIST_PREV_X = 164, LIST_PREV_Y = 208, LIST_PREV_W = 30, LIST_PREV_H = 24;
+constexpr int LIST_NEXT_X = 282, LIST_NEXT_Y = 208, LIST_NEXT_W = 30, LIST_NEXT_H = 24;
 
 void text(const char* s, int x, int y, uint8_t font, uint16_t color, uint8_t datum = TL_DATUM) {
   g_tft->setTextFont(font);
@@ -27,6 +31,12 @@ void pill(int x, int y, int w, int h, const char* label, uint16_t fill, uint16_t
   if (border) g_tft->drawRoundRect(x, y, w, h, 7, line);
   const int ty = font == 2 ? (y + (h - 16) / 2 + 1) : (y + (h - 8) / 2 + 1);
   text(label, x + w / 2, ty, font, fg, TC_DATUM);
+}
+
+void pagerButton(int x, int y, int w, int h, const char* label, bool enabled, uint8_t font) {
+  const Palette& p = palette();
+  pill(x, y, w, h, label, enabled ? p.btn : p.btnDisabled, p.btnLine,
+       enabled ? p.label : p.btnDisabledInk, font);
 }
 
 void toLocal(time_t t, struct tm& tm) {
@@ -125,7 +135,8 @@ void drawMain(const Model& m) {
     text("No medications yet", W / 2, 54, 4, p.ink, MC_DATUM);
     text("Tap MEDS below to add one on the device.", W / 2, 96, 2, p.dim, MC_DATUM);
     text("Each entry needs a name, time and days.", W / 2, 114, 2, p.dim, MC_DATUM);
-    text("Up to 8 dose entries.", W / 2, 142, 2, p.accent, MC_DATUM);
+    snprintf(buf, sizeof(buf), "Up to %d dose entries.", kMaxReminders);
+    text(buf, W / 2, 142, 2, p.accent, MC_DATUM);
     text("SETUP stays available for Wi-Fi and location.", W / 2, 164, 1, p.faint, MC_DATUM);
   } else {
     // Next dose card
@@ -181,20 +192,29 @@ void drawMain(const Model& m) {
       }
     }
 
-    // Today's schedule
+    // Today's schedule: 4 rows per page with prev/next paging.
     text("TODAY", 18, 127, 1, p.dim);
-    if (m.todayCount > 4) {
-      snprintf(buf, sizeof(buf), "+%d more", m.todayCount - 4);
-      text(buf, 302, 127, 1, p.faint, TR_DATUM);
+    const int todayPages = m.todayCount > 0 ? (m.todayCount + 3) / 4 : 1;
+    int page = m.todayPage;
+    if (page < 0) page = 0;
+    if (page >= todayPages) page = todayPages - 1;
+    if (todayPages > 1) {
+      pagerButton(TODAY_PREV_X, TODAY_PREV_Y, TODAY_PREV_W, TODAY_PREV_H, "<", page > 0, 1);
+      pagerButton(TODAY_NEXT_X, TODAY_NEXT_Y, TODAY_NEXT_W, TODAY_NEXT_H, ">", page + 1 < todayPages, 1);
+      snprintf(buf, sizeof(buf), "%d/%d", page + 1, todayPages);
+      text(buf, 286, 127, 1, p.dim, TR_DATUM);
     } else if (m.todayCount == 0) {
       text("Nothing scheduled today", 18, 158, 2, p.dim);
     }
     struct tm nowTm;
     toLocal(m.now, nowTm);
     const int32_t todayKey = localDayKey(nowTm);
-    const int rows = m.todayCount < 4 ? m.todayCount : 4;
+    const int start = page * 4;
+    int rows = m.todayCount - start;
+    if (rows < 0) rows = 0;
+    if (rows > 4) rows = 4;
     for (int row = 0; row < rows; ++row) {
-      const int ri = m.todayIdx[row];
+      const int ri = m.todayIdx[start + row];
       const Reminder& r = m.sched.items[ri];
       const int y = 138 + row * 16;
       snprintf(buf, sizeof(buf), "%02u:%02u", r.hour, r.minute);
@@ -244,9 +264,16 @@ void drawList(const Model& m) {
     text("No medications yet", W / 2, 86, 4, p.ink, MC_DATUM);
     text("Tap + ADD MEDICATION to create one.", W / 2, 118, 2, p.dim, MC_DATUM);
   }
-  for (int i = 0; i < m.sched.count && i < kMaxReminders; ++i) {
+  const int pages = m.sched.count > 0 ? (m.sched.count + 7) / 8 : 1;
+  int page = m.listPage;
+  if (page < 0) page = 0;
+  if (page >= pages) page = pages - 1;
+  const int start = page * 8;
+  for (int row = 0; row < 8; ++row) {
+    const int i = start + row;
+    if (i >= m.sched.count) break;
     const Reminder& r = m.sched.items[i];
-    const int y = 28 + i * 22;
+    const int y = 28 + row * 22;
     g_tft->fillRoundRect(8, y, W - 16, 20, 6, p.card);
     g_tft->drawRoundRect(8, y, W - 16, 20, 6, p.cardLine);
     text(r.name, 16, y + 2, 2, p.ink);
@@ -258,10 +285,21 @@ void drawList(const Model& m) {
   if (m.sched.count < kMaxReminders) {
     pill(8, 208, 150, 24, "+ ADD MEDICATION", p.accent, p.accent, p.onAccent, 2, false);
   } else {
-    pill(8, 208, 150, 24, "8 ENTRIES MAX", p.btnDisabled, p.btnLine, p.btnDisabledInk, 2);
+    snprintf(buf, sizeof(buf), "%d ENTRIES MAX", kMaxReminders);
+    pill(8, 208, 150, 24, buf, p.btnDisabled, p.btnLine, p.btnDisabledInk, 2);
   }
-  if (m.message[0]) text(m.message, 304, 216, 1, p.warn, TR_DATUM);
-  else text("Tap a row to edit", 304, 216, 1, p.dim, TR_DATUM);
+  if (pages > 1) {
+    pagerButton(LIST_PREV_X, LIST_PREV_Y, LIST_PREV_W, LIST_PREV_H, "<", page > 0, 2);
+    pagerButton(LIST_NEXT_X, LIST_NEXT_Y, LIST_NEXT_W, LIST_NEXT_H, ">", page + 1 < pages, 2);
+    snprintf(buf, sizeof(buf), "%d/%d", page + 1, pages);
+    text(buf, 238, 212, 2, p.label, TC_DATUM);
+    if (m.message[0]) text(m.message, 304, 231, 1, p.warn, TR_DATUM);
+    else text("Tap a row to edit", 304, 231, 1, p.dim, TR_DATUM);
+  } else if (m.message[0]) {
+    text(m.message, 304, 216, 1, p.warn, TR_DATUM);
+  } else {
+    text("Tap a row to edit", 304, 216, 1, p.dim, TR_DATUM);
+  }
 }
 
 void drawEdit(const Model& m) {
@@ -412,6 +450,14 @@ int todayRowHit(int x, int y) {
   const int row = (y - 138) / 16;
   return (row >= 0 && row < 4) ? row : -1;
 }
+bool todayPrevHit(int x, int y) {
+  return x >= TODAY_PREV_X && x < TODAY_PREV_X + TODAY_PREV_W && y >= TODAY_PREV_Y &&
+         y < TODAY_PREV_Y + TODAY_PREV_H;
+}
+bool todayNextHit(int x, int y) {
+  return x >= TODAY_NEXT_X && x < TODAY_NEXT_X + TODAY_NEXT_W && y >= TODAY_NEXT_Y &&
+         y < TODAY_NEXT_Y + TODAY_NEXT_H;
+}
 bool backHit(int x, int y) {
   return x >= BACK_X && x < BACK_X + BACK_W && y >= BACK_Y && y < BACK_Y + BACK_H;
 }
@@ -420,7 +466,15 @@ int listRowHit(int x, int y) {
   const int offset = y - 28;
   const int row = offset / 22;
   if (offset % 22 >= 20) return -1;
-  return (row >= 0 && row < kMaxReminders) ? row : -1;
+  return (row >= 0 && row < 8) ? row : -1;
+}
+bool listPrevHit(int x, int y) {
+  return x >= LIST_PREV_X && x < LIST_PREV_X + LIST_PREV_W && y >= LIST_PREV_Y &&
+         y < LIST_PREV_Y + LIST_PREV_H;
+}
+bool listNextHit(int x, int y) {
+  return x >= LIST_NEXT_X && x < LIST_NEXT_X + LIST_NEXT_W && y >= LIST_NEXT_Y &&
+         y < LIST_NEXT_Y + LIST_NEXT_H;
 }
 bool listAddHit(int x, int y) { return x >= 8 && x < 158 && y >= 208 && y < 232; }
 bool editNameHit(int x, int y) { return x >= 8 && x < W - 8 && y >= 30 && y < 64; }

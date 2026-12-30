@@ -34,7 +34,7 @@ uint32_t g_statusDay[kMaxReminders] = {0};
 uint8_t g_statusVal[kMaxReminders] = {0};
 uint32_t g_lastDrawMs = 0;
 String g_drawKey;
-char g_serialLine[260];
+char g_serialLine[kScheduleTextLen];
 size_t g_serialLen = 0;
 bool g_deleteArmed = false;
 uint32_t g_deleteArmedUntil = 0;
@@ -90,6 +90,17 @@ void saveTaken(int i) {
   prefs.end();
 }
 
+void saveAllTaken() {
+  Preferences prefs;
+  if (!prefs.begin("cyd", false)) return;
+  for (int i = 0; i < kMaxReminders; ++i) {
+    char key[8];
+    snprintf(key, sizeof(key), "md%d", i);
+    prefs.putUInt(key, (g_statusDay[i] << 2) | (g_statusVal[i] & 3u));
+  }
+  prefs.end();
+}
+
 int32_t todayKey() {
   const time_t now = time(nullptr);
   struct tm tm;
@@ -118,6 +129,12 @@ void refreshModel() {
     g_model.next = nextDose(g_sched, time(nullptr), g_statusDay, g_statusVal);
     g_model.todayCount = todaysDoses(g_sched, time(nullptr), g_model.todayIdx, kMaxReminders);
   }
+  const int todayPages = g_model.todayCount > 0 ? (g_model.todayCount + 3) / 4 : 1;
+  if (g_model.todayPage >= todayPages) g_model.todayPage = todayPages - 1;
+  if (g_model.todayPage < 0) g_model.todayPage = 0;
+  const int listPages = g_sched.count > 0 ? (g_sched.count + 7) / 8 : 1;
+  if (g_model.listPage >= listPages) g_model.listPage = listPages - 1;
+  if (g_model.listPage < 0) g_model.listPage = 0;
   g_model.deleteArmed = g_deleteArmed;
 }
 
@@ -151,11 +168,14 @@ void commitSchedule(const Schedule& next) {
   for (int i = 0; i < kMaxReminders; ++i) {
     g_statusDay[i] = newDay[i];
     g_statusVal[i] = newVal[i];
-    saveTaken(i);
   }
-  char text[240] = "";
-  formatSchedule(g_sched, text, sizeof(text));
-  saveScheduleText(String(text));
+  saveAllTaken();
+  char text[kScheduleTextLen] = "";
+  if (g_sched.count == 0 || formatSchedule(g_sched, text, sizeof(text))) {
+    saveScheduleText(String(text));
+  } else {
+    snprintf(g_model.message, sizeof(g_model.message), "Schedule too long to save");
+  }
   refreshModel();
   g_drawKey = "";
 }
@@ -301,15 +321,52 @@ void applyPortalFields(const std::vector<String>& values) {
   g_drawKey = "";
 }
 
+// CSS/JS for the setup portal: only show saved rows (or the first row), and reveal the next
+// row on "+ Add medication". All 24*3 inputs stay in the form, hidden ones submit empty.
+std::string buildMedPortalHead() {
+  char num[8];
+  snprintf(num, sizeof(num), "%d", kMaxReminders);
+  std::string js;
+  js.reserve(2000);
+  js += "<style>#med-add{display:block;margin:10px 0;padding:8px 14px;font-size:16px;cursor:pointer;}</style>";
+  js += "<script>document.addEventListener('DOMContentLoaded',function(){var MAX=";
+  js += num;
+  js += ";function el(id){return document.getElementById(id);}";
+  js += "function val(id){var e=el(id);return e?e.value.trim():'';}";
+  js += "var rows=[];";
+  js += "for(var n=1;n<=MAX;n++){";
+  js += "var start=document.querySelector(\"label[for='med\"+n+\"n']\");";
+  js += "var end=el('med'+n+'d');";
+  js += "if(!start||!end)continue;";
+  js += "var nodes=[],w=document.createTreeWalker(document.body,NodeFilter.SHOW_ELEMENT),on=false,node;";
+  js += "while((node=w.nextNode())){if(node===start)on=true;if(on)nodes.push(node);if(node===end)break;}";
+  js += "var keys=['n','t','d'],filled=false;";
+  js += "for(var j=0;j<3;j++){if(val('med'+n+keys[j]))filled=true;}";
+  js += "rows.push({n:n,nodes:nodes,filled:filled});";
+  js += "}";
+  js += "function show(row,vis){for(var i=0;i<row.nodes.length;i++)row.nodes[i].style.display=vis?'':'none';}";
+  js += "var visible=0;for(var i=0;i<rows.length;i++){show(rows[i],false);if(rows[i].filled)visible=i+1;}";
+  js += "if(visible<1)visible=1;for(var i=0;i<visible;i++)show(rows[i],true);";
+  js += "var last=rows.length?el('med'+rows[rows.length-1].n+'d'):null;";
+  js += "if(!last||!last.parentNode)return;";
+  js += "var add=document.createElement('button');add.type='button';add.id='med-add';add.textContent='+ Add medication';";
+  js += "last.parentNode.insertBefore(add,last.nextSibling);";
+  js += "function refresh(){add.style.display=visible<rows.length?'block':'none';}";
+  js += "add.addEventListener('click',function(){if(visible>=rows.length)return;show(rows[visible],true);visible++;refresh();var inp=el('med'+rows[visible-1].n+'n');if(inp)inp.focus();});";
+  js += "refresh();});</script>";
+  return js;
+}
+
 void buildPortalFields() {
   g_portal.fields.clear();
   g_portal.fields.reserve(static_cast<size_t>(kMaxReminders) * 3);
+  g_portal.headHtml = buildMedPortalHead();
   for (int i = 0; i < kMaxReminders; ++i) {
-    char label[72];
+    char label[80];
     char id[16];
     PortalField nameField;
     snprintf(id, sizeof(id), "med%dn", i + 1);
-    snprintf(label, sizeof(label), "Medication %d name (leave blank if unused)", i + 1);
+    snprintf(label, sizeof(label), "Medication %d name", i + 1);
     nameField.id = id;
     nameField.label = label;
     nameField.length = kReminderNameLen;
@@ -433,6 +490,7 @@ void saveDraft() {
   g_model.message[0] = 0;
   Serial.printf("[med] %s: %s %02u:%02u days=0x%02X (%d total)\n", adding ? "added" : "updated",
                 r.name, r.hour, r.minute, r.days, g_sched.count);
+  if (adding && g_sched.count > 0) g_model.listPage = (g_sched.count - 1) / 8;
   g_model.editIndex = -1;
   moveTo(medui::Screen::List);
   refreshModel();
@@ -490,7 +548,7 @@ void processSerialLine(const char* line) {
       g_drawKey = "";
     }
   } else if (strcmp(line, "schedule") == 0) {
-    char buf[240] = "";
+    char buf[kScheduleTextLen] = "";
     formatSchedule(g_sched, buf, sizeof(buf));
     Serial.printf("[med] schedule: %s\n", buf[0] ? buf : "(empty)");
     for (int i = 0; i < g_sched.count; ++i) {
@@ -552,6 +610,23 @@ void handleTap() {
         return;
       }
       if (!g_model.haveClock || g_sched.count == 0) return;
+      const int todayPages = g_model.todayCount > 0 ? (g_model.todayCount + 3) / 4 : 1;
+      if (medui::todayPrevHit(x, y)) {
+        if (g_model.todayPage > 0) {
+          --g_model.todayPage;
+          g_drawKey = "";
+        }
+        cyd::suppressTouch(200);
+        return;
+      }
+      if (medui::todayNextHit(x, y)) {
+        if (g_model.todayPage + 1 < todayPages) {
+          ++g_model.todayPage;
+          g_drawKey = "";
+        }
+        cyd::suppressTouch(200);
+        return;
+      }
       if (g_model.next.index >= 0 && g_model.next.today) {
         if (medui::takenHit(x, y)) {
           markStatus(g_model.next.index, 1);
@@ -569,8 +644,9 @@ void handleTap() {
         }
       }
       const int row = medui::todayRowHit(x, y);
-      if (row >= 0 && row < g_model.todayCount && row < 4) {
-        const int ri = g_model.todayIdx[row];
+      const int pos = g_model.todayPage * 4 + row;
+      if (row >= 0 && pos < g_model.todayCount) {
+        const int ri = g_model.todayIdx[pos];
         const int32_t key = todayKey();
         const uint8_t st = g_model.statusDay[ri] == static_cast<uint32_t>(key) ? g_model.statusVal[ri] : 0;
         if (st == 0) {
@@ -588,11 +664,29 @@ void handleTap() {
         moveTo(medui::Screen::Main);
         return;
       }
+      const int pages = g_sched.count > 0 ? (g_sched.count + 7) / 8 : 1;
+      if (medui::listPrevHit(x, y)) {
+        if (g_model.listPage > 0) {
+          --g_model.listPage;
+          g_drawKey = "";
+        }
+        cyd::suppressTouch(200);
+        return;
+      }
+      if (medui::listNextHit(x, y)) {
+        if (g_model.listPage + 1 < pages) {
+          ++g_model.listPage;
+          g_drawKey = "";
+        }
+        cyd::suppressTouch(200);
+        return;
+      }
       const int row = medui::listRowHit(x, y);
       if (row >= 0) {
-        if (row < g_sched.count) {
+        const int idx = g_model.listPage * 8 + row;
+        if (idx < g_sched.count) {
           cyd::suppressTouch(220);
-          beginEdit(row);
+          beginEdit(idx);
         }
         return;
       }
@@ -729,7 +823,8 @@ void handleTap() {
 }
 
 void drawIfNeeded(bool force = false) {
-  char key[320];
+  // 24 status pairs plus the other fields need ~600 chars.
+  char key[768];
   size_t off = 0;
   auto add = [&](const char* fmt, auto... args) {
     if (off >= sizeof(key)) return;
@@ -739,13 +834,13 @@ void drawIfNeeded(bool force = false) {
       if (off >= sizeof(key)) off = sizeof(key) - 1;
     }
   };
-  add("%ld|%d|%d|%d|%d|%ld|%d|%d|%s", static_cast<long>(g_model.now / 60),
+  add("%ld|%d|%d|%d|%d|%ld|%d|%d|%d|%d|%d|%d|%d|%s", static_cast<long>(g_model.now / 60),
       g_model.haveClock ? 1 : 0, g_model.light ? 1 : 0, g_model.sched.count, g_model.next.index,
       static_cast<long>(g_model.next.due), g_model.next.overdue ? 1 : 0, g_model.todayCount,
-      g_model.message);
-  add("|%d|%d|%d|%d|%d|%d|%s|%u|%u|%u|%s", static_cast<int>(g_model.screen), g_model.editIndex,
-      g_model.deleteArmed ? 1 : 0, g_model.shift ? 1 : 0, g_model.alarmActive ? 1 : 0,
-      g_model.alarmPhase ? 1 : 0, g_model.draft.name, g_model.draft.hour, g_model.draft.minute,
+      g_model.todayPage, g_model.listPage, static_cast<int>(g_model.screen),
+      g_model.alarmActive ? 1 : 0, g_model.alarmPhase ? 1 : 0, g_model.message);
+  add("|%d|%d|%d|%s|%u|%u|%u|%s", g_model.editIndex, g_model.deleteArmed ? 1 : 0,
+      g_model.shift ? 1 : 0, g_model.draft.name, g_model.draft.hour, g_model.draft.minute,
       g_model.draft.days, g_model.timeDigits);
   for (int i = 0; i < kMaxReminders; ++i) {
     add("|%u:%u", g_model.statusDay[i], g_model.statusVal[i]);

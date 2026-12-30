@@ -5,8 +5,10 @@
 #include <cstdint>
 #include <ctime>
 
-constexpr int kMaxReminders = 8;
+constexpr int kMaxReminders = 24;
 constexpr int kReminderNameLen = 22;
+// 24 worst-case entries (21-char name, time, 7-char mask, separators) fit easily in 1024.
+constexpr int kScheduleTextLen = 1024;
 
 // Day mask bits: bit 0 = Monday ... bit 6 = Sunday.
 struct Reminder {

@@ -194,7 +194,7 @@ void test_entry_add_edit_delete_and_capacity() {
   TEST_ASSERT_EQUAL_INT(12, s.items[0].hour);
   TEST_ASSERT_FALSE(setScheduleEntry(s, 5, r));
 
-  // Fill to 8, then adding a 9th fails.
+  // Fill to 24, then adding a 25th fails.
   for (int i = s.count; i < kMaxReminders; ++i) {
     Reminder x;
     snprintf(x.name, sizeof(x.name), "Med %d", i + 1);
@@ -317,6 +317,48 @@ void test_case_preserving_name() {
   TEST_ASSERT_EQUAL_STRING("vitamin D3", s.items[1].name);
 }
 
+void test_schedule_round_trip_24() {
+  TEST_ASSERT_EQUAL_INT(24, kMaxReminders);
+  Schedule s;
+  for (int i = 0; i < kMaxReminders; ++i) {
+    Reminder r;
+    snprintf(r.name, sizeof(r.name), "Med %02d ABCD EFGH IJKL", i + 1);  // 21 chars
+    r.hour = static_cast<uint8_t>(i);
+    r.minute = static_cast<uint8_t>((i * 7) % 60);
+    r.days = (i % 3 == 0) ? 0x7F : ((i % 3 == 1) ? 0x1F : 0x55);
+    TEST_ASSERT_TRUE(setScheduleEntry(s, -1, r));
+  }
+  TEST_ASSERT_EQUAL_INT(kMaxReminders, s.count);
+
+  char text[kScheduleTextLen];
+  TEST_ASSERT_TRUE(formatSchedule(s, text, sizeof(text)));
+  TEST_ASSERT_TRUE(strlen(text) < sizeof(text));
+  Schedule round;
+  TEST_ASSERT_TRUE(parseSchedule(text, round));
+  TEST_ASSERT_EQUAL_INT(kMaxReminders, round.count);
+  for (int i = 0; i < kMaxReminders; ++i) {
+    TEST_ASSERT_EQUAL_STRING(s.items[i].name, round.items[i].name);
+    TEST_ASSERT_EQUAL_UINT8(s.items[i].hour, round.items[i].hour);
+    TEST_ASSERT_EQUAL_UINT8(s.items[i].minute, round.items[i].minute);
+    TEST_ASSERT_EQUAL_HEX8(s.items[i].days, round.items[i].days);
+  }
+
+  // A buffer too small fails cleanly instead of truncating.
+  char small[128];
+  TEST_ASSERT_FALSE(formatSchedule(s, small, sizeof(small)));
+
+  // Taken/skipped state at the last slot survives an unchanged schedule.
+  uint32_t oldDay[kMaxReminders] = {0};
+  uint8_t oldVal[kMaxReminders] = {0};
+  oldDay[23] = 20261230;
+  oldVal[23] = 2;
+  uint32_t newDay[kMaxReminders] = {0};
+  uint8_t newVal[kMaxReminders] = {0};
+  remapStatus(s, oldDay, oldVal, round, newDay, newVal);
+  TEST_ASSERT_EQUAL_UINT32(20261230, newDay[23]);
+  TEST_ASSERT_EQUAL_UINT8(2, newVal[23]);
+}
+
 }  // namespace
 
 void setUp() {}
@@ -341,5 +383,6 @@ int main(int, char**) {
   RUN_TEST(test_status_remap);
   RUN_TEST(test_alarm_pattern);
   RUN_TEST(test_case_preserving_name);
+  RUN_TEST(test_schedule_round_trip_24);
   return UNITY_END();
 }

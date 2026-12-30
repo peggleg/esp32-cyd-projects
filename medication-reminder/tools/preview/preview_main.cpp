@@ -62,6 +62,29 @@ medui::Model makeModel(time_t now, bool light) {
   return m;
 }
 
+// Full 24-entry schedule for paging previews: every 15 min from 08:00 to 13:45, daily.
+medui::Model makeManyModel(time_t now, bool light) {
+  medui::Model m;
+  m.light = light;
+  m.haveClock = true;
+  m.now = now;
+  for (int i = 0; i < kMaxReminders; ++i) {
+    Reminder r;
+    snprintf(r.name, sizeof(r.name), "Med %02d", i + 1);
+    r.hour = static_cast<uint8_t>(8 + (i * 15) / 60);
+    r.minute = static_cast<uint8_t>((i * 15) % 60);
+    r.days = 0x7F;
+    setScheduleEntry(m.sched, -1, r);
+  }
+  for (int i = 0; i < 4; ++i) {
+    m.statusDay[i] = 20261229;
+    m.statusVal[i] = 1;
+  }
+  m.next = nextDose(m.sched, now, m.statusDay, m.statusVal);
+  m.todayCount = todaysDoses(m.sched, now, m.todayIdx, kMaxReminders);
+  return m;
+}
+
 }  // namespace
 
 int main() {
@@ -109,6 +132,22 @@ int main() {
   m.screen = medui::Screen::List;
   medui::draw(m);
   savePng("tools/preview/out_med_list.png");
+
+  // 24 entries: list paging (2/3 and 3/3) and TODAY card paging (2/6).
+  const time_t manyNow = utc(2026, 12, 29, 9, 15);
+  m = makeManyModel(manyNow, true);
+  m.screen = medui::Screen::List;
+  m.listPage = 1;
+  medui::draw(m);
+  savePng("tools/preview/out_med_list_page2.png");
+  m.listPage = 2;
+  medui::draw(m);
+  savePng("tools/preview/out_med_list_page3.png");
+
+  m = makeManyModel(manyNow, true);
+  m.todayPage = 1;
+  medui::draw(m);
+  savePng("tools/preview/out_med_today_page2.png");
 
   m = makeModel(now, true);
   m.screen = medui::Screen::Edit;

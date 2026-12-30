@@ -27,12 +27,14 @@ struct Model {
   NextDose next;
   int todayIdx[kMaxReminders] = {0};
   int todayCount = 0;
+  int todayPage = 0;  // 4 rows per page on the TODAY card
   uint32_t statusDay[kMaxReminders] = {0};
   uint8_t statusVal[kMaxReminders] = {0};
 
   // On-device editor state.
   Screen screen = Screen::Main;
   int editIndex = -1;  // -1 while adding a new entry
+  int listPage = 0;    // 8 rows per page in the MEDICATIONS list
   Reminder draft;
   char timeDigits[5] = "";  // up to 4 keypad digits for TimePad
   bool deleteArmed = false;
@@ -55,12 +57,16 @@ bool medsHit(int x, int y);
 bool setupHit(int x, int y);
 bool takenHit(int x, int y);
 bool skipHit(int x, int y);
-// Row index (0..3) of the today list at (x, y), or -1.
+// Row index (0..3) of the visible today page at (x, y), or -1.
 int todayRowHit(int x, int y);
+bool todayPrevHit(int x, int y);
+bool todayNextHit(int x, int y);
 
 // Editor screens.
 bool backHit(int x, int y);
-int listRowHit(int x, int y);  // 0..7 or -1
+int listRowHit(int x, int y);  // 0..7 on the visible page, or -1
+bool listPrevHit(int x, int y);
+bool listNextHit(int x, int y);
 bool listAddHit(int x, int y);
 bool editNameHit(int x, int y);
 bool editTimeHit(int x, int y);
