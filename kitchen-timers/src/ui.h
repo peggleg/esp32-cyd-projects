@@ -26,6 +26,8 @@ struct Model {
   int convCat = 0;     // 0 = TEMP, 1 = WEIGHT, 2 = VOLUME
   bool convSwap = false;
   char convInput[8] = "0";
+  bool alarmActive = false;
+  bool alarmPhase = false;
 };
 
 enum class TimerAct {

@@ -7,6 +7,10 @@ timers plus a kitchen converter. It works fully offline; no Wi-Fi setup is neede
 | --- | --- | --- |
 | ![timers](tools/preview/out_timers_home.png) | ![running](tools/preview/out_timers_running.png) | ![converter](tools/preview/out_converter_temp.png) |
 
+| Alarm pulse (home) | Alarm pulse (timer) |
+| --- | --- |
+| ![alarm home](tools/preview/out_timers_alarm.png) | ![alarm timer](tools/preview/out_timers_alarm_timer.png) |
+
 ## Flash
 
 `kitchen-timers-2.4.bin` is a merged 4 MB image for the 2.4" ESP32-024 CYD (ST7789 panel),
@@ -17,7 +21,7 @@ flashed at offset `0x0`:
   `kitchen-timers-2.4.bin` at flash address `0x0` and click Program.
 - Command line: `esptool.py --chip esp32 --port COMx write_flash 0x0 kitchen-timers-2.4.bin`
 
-SHA-256: `374672883149ad3b39343d319e5d00b1829b35fbc92d3bbc11c9400df8ccdc82`
+SHA-256: `2f648819a3a1f58bba18df36b5de1e23a3611ec97b1779eaa1f196ee7c3e60b6`
 
 A 2.8" (ESP32-2432S028) image is not included yet.
 
@@ -32,10 +36,26 @@ A 2.8" (ESP32-2432S028) image is not included yet.
   DEL, OK, tap the unit to switch `MIN` / `SEC` / `HRS`). Each timer can hold up to 12
   hours. When a timer reaches zero the card shows `TIME'S UP` in red and the timer screen
   offers `STOP ALARM`; adding time clears the alarm. Timers keep running while you use
-  other screens. There is no buzzer in this 2.4" build - the alert is visual only.
+  other screens.
 - **Converter:** choose `TEMP` (°C ↔ °F), `WEIGHT` (g ↔ oz) or `VOLUME` (ml ↔ US cup);
   type a value on the keypad; `SWAP` reverses the direction; results update as you type.
   Constants: 1 oz = 28.3495 g, 1 US cup = 236.588 ml.
+
+### Alarm and optional speaker
+
+When a timer finishes, the finished card and `TIME'S UP` / `STOP ALARM` pulse at about 2 Hz
+and a triple beep sounds every 30 seconds for up to 5 minutes, or until you tap **STOP
+ALARM** / **CLEAR** (adding time clears the finished state too). If another timer finishes
+while the alarm is running, the 5-minute window restarts and it beeps immediately. After the
+5-minute window the card stays in its static red `TIME'S UP` state until stopped. The
+visual pulse runs whether or not a speaker is connected.
+
+The speaker output is optional. Both CYD boards have a small amplifier on GPIO26 leading
+to a 2-pin speaker socket (labelled `P4`; 1.25 mm or PH2.0 depending on board revision —
+check the pitch before buying a plug). Connect an **8 Ω speaker** there to hear the alarm.
+Nothing needs to be connected for the firmware to work, and plugging in a speaker later
+needs no reflash. Do not connect a speaker directly to a GPIO pin without the amplifier.
+All alarm timing is non-blocking, so touch and countdowns keep working while it beeps.
 
 Touch calibration runs on first boot (tap the four corner arrows). Tap **CAL** in the top
 bar on any screen to run the calibration again. Timers are kept in RAM and reset if the
@@ -46,7 +66,7 @@ network access is involved.
 
 ```bash
 pio run -e esp32dev -t upload    # build and flash (2.4" CYD)
-pio test -e native               # 5 host tests (timer flow, formatting, conversions)
+pio test -e native               # 6 host tests (timer flow, formatting, conversions, alarm pattern)
 ```
 
 Desktop preview renderer:

@@ -2,6 +2,7 @@
 
 #include <cstring>
 
+#include <alarm_pattern.h>
 #include "converters.h"
 #include "timer_logic.h"
 
@@ -90,6 +91,31 @@ void test_format_number() {
   TEST_ASSERT_EQUAL_STRING("0", b);
 }
 
+void test_timer_alarm_pattern() {
+  ToneAlarm alarm;
+  alarm.start(0);
+  TEST_ASSERT_TRUE(alarm.active());
+  // Defaults: 140 ms on / 120 ms off, 3 beeps, repeat 30 s, cap 5 min.
+  TEST_ASSERT_TRUE(alarm.update(0));
+  TEST_ASSERT_FALSE(alarm.update(140));
+  TEST_ASSERT_FALSE(alarm.update(259));
+  TEST_ASSERT_TRUE(alarm.update(260));
+  TEST_ASSERT_FALSE(alarm.update(400));
+  TEST_ASSERT_TRUE(alarm.update(520));
+  TEST_ASSERT_FALSE(alarm.update(660));
+  TEST_ASSERT_FALSE(alarm.update(29999));
+  TEST_ASSERT_TRUE(alarm.update(30000));
+  TEST_ASSERT_FALSE(alarm.update(30140));
+  TEST_ASSERT_TRUE(alarm.update(30260));
+  TEST_ASSERT_FALSE(alarm.update(30400));
+  TEST_ASSERT_FALSE(alarm.update(300000));
+  TEST_ASSERT_FALSE(alarm.active());
+  alarm.start(400000);
+  TEST_ASSERT_TRUE(alarm.update(400000));
+  alarm.stop();
+  TEST_ASSERT_FALSE(alarm.update(400001));
+}
+
 }  // namespace
 
 void setUp() {}
@@ -102,5 +128,6 @@ int main(int, char**) {
   RUN_TEST(test_format_timer);
   RUN_TEST(test_converters);
   RUN_TEST(test_format_number);
+  RUN_TEST(test_timer_alarm_pattern);
   return UNITY_END();
 }

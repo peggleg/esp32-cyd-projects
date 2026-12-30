@@ -29,6 +29,11 @@ void setLight(bool light, bool persist = true);
 // Runs the four-corner touch calibration again (CAL button) and saves it to NVS.
 bool recalibrateTouch();
 
+// Speaker/tone output on GPIO26 (CYD onboard SC8002B/FM8002A amplifier to the P4 socket).
+// Safe with no speaker attached; fixed 2.2 kHz tone, volume via 8-bit LEDC duty (0..255).
+void toneOn(uint8_t duty = 24);
+void toneOff();
+
 // Edge-detected tap; suppresses repeated triggers while a finger rests on the glass.
 bool tap(int& x, int& y);
 void suppressTouch(uint32_t ms = 240);
