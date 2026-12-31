@@ -34,6 +34,9 @@ bool recalibrateTouch();
 void toneOn(uint8_t duty = 24);
 void toneOff();
 
+// Display backlight on/off (TFT_BL pin); touch polling keeps working while off.
+void setBacklight(bool on);
+
 // Edge-detected tap; suppresses repeated triggers while a finger rests on the glass.
 bool tap(int& x, int& y);
 void suppressTouch(uint32_t ms = 240);

@@ -117,6 +117,12 @@ int main() {
   savePng("tools/preview/out_timers_custom.png");
 
   m = makeModel(true);
+  m.screen = ktui::Screen::Sleep;
+  m.sleepMinutes = 5;
+  ktui::draw(m);
+  savePng("tools/preview/out_timers_sleep.png");
+
+  m = makeModel(true);
   m.screen = ktui::Screen::Converter;
   m.convCat = 0;
   m.convSwap = false;

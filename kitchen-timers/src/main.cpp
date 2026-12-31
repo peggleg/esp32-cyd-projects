@@ -27,6 +27,9 @@ constexpr uint8_t kVolDuty[3] = {21, 43, 128};
 constexpr uint8_t kVolPct[3] = {25, 50, 100};
 constexpr uint8_t kVolCount = 3;
 uint8_t g_volume = 0;
+uint8_t g_sleepMinutes = 5;
+bool g_screenAsleep = false;
+uint32_t g_lastActivityMs = 0;
 
 ToneAlarm g_alarm;
 bool g_toneSounding = false;
@@ -39,6 +42,14 @@ void stopTone() {
     cyd::toneOff();
     g_toneSounding = false;
   }
+}
+
+void wakeScreen(const char* reason) {
+  if (!g_screenAsleep) return;
+  g_screenAsleep = false;
+  cyd::setBacklight(true);
+  g_lastActivityMs = millis();
+  Serial.printf("[sleep] awake (%s)\n", reason);
 }
 
 void processSerialLine(const char* line) {
@@ -58,6 +69,24 @@ void processSerialLine(const char* line) {
       Serial.printf("[vol] set %u%%\n", kVolPct[g_volume]);
     } else {
       Serial.println("[vol] use 25, 50 or 100");
+    }
+  } else if (strcmp(line, "sleep") == 0) {
+    Serial.printf("[sleep] %u min\n", g_sleepMinutes);
+  } else if (strncmp(line, "sleep ", 6) == 0) {
+    const int mins = atoi(line + 6);
+    if (mins >= 1 && mins <= 30) {
+      g_sleepMinutes = static_cast<uint8_t>(mins);
+      cyd::setNvsU8("ktsleep", g_sleepMinutes);
+      g_model.sleepMinutes = g_sleepMinutes;
+      g_drawKey = "";
+      if (g_screenAsleep) {
+        wakeScreen("setting");
+      } else {
+        g_lastActivityMs = millis();
+      }
+      Serial.printf("[sleep] set %u min\n", g_sleepMinutes);
+    } else {
+      Serial.println("[sleep] use 1-30 minutes");
     }
   } else if (strncmp(line, "timer ", 6) == 0) {
     int n = 0;
@@ -134,6 +163,12 @@ void inputDelete() {
 void handleTap() {
   int x = 0, y = 0;
   if (!cyd::tap(x, y)) return;
+  if (g_screenAsleep) {
+    wakeScreen("touch");
+    cyd::suppressTouch(300);
+    return;
+  }
+  g_lastActivityMs = millis();
 
   if (ktui::calHit(x, y)) {
     stopTone();
@@ -157,6 +192,11 @@ void handleTap() {
       g_model.volume = g_volume;
       cyd::suppressTouch(200);
       g_drawKey = "";
+      return;
+    }
+    if (ktui::homeSleepHit(x, y)) {
+      g_model.screen = ktui::Screen::Sleep;
+      cyd::suppressTouch(220);
       return;
     }
     if (ktui::homeConvHit(x, y)) {
@@ -248,6 +288,32 @@ void handleTap() {
     return;
   }
 
+  if (g_model.screen == ktui::Screen::Sleep) {
+    bool changed = false;
+    if (ktui::sleepDecHit(x, y) && g_sleepMinutes > 1) {
+      --g_sleepMinutes;
+      changed = true;
+    }
+    if (ktui::sleepIncHit(x, y) && g_sleepMinutes < 30) {
+      ++g_sleepMinutes;
+      changed = true;
+    }
+    if (changed) {
+      cyd::setNvsU8("ktsleep", g_sleepMinutes);
+      g_model.sleepMinutes = g_sleepMinutes;
+      g_lastActivityMs = millis();
+      g_drawKey = "";
+      cyd::suppressTouch(140);
+      return;
+    }
+    if (ktui::sleepDoneHit(x, y)) {
+      g_model.screen = ktui::Screen::Home;
+      cyd::suppressTouch(220);
+      return;
+    }
+    return;
+  }
+
   if (g_model.screen == ktui::Screen::Converter) {
     const int cat = ktui::convCatHit(x, y);
     if (cat >= 0) {
@@ -289,7 +355,7 @@ void drawIfNeeded(bool force = false) {
   add("%d|%d|%d|%d|%d|%s|%s|%d", static_cast<int>(g_model.screen), g_model.selected,
       g_model.light ? 1 : 0, g_model.convCat, g_model.convSwap ? 1 : 0, g_model.customBuf,
       g_model.convInput, g_model.customUnit);
-  add("|%d", g_model.volume);
+  add("|%d|%d", g_model.volume, g_model.sleepMinutes);
   add("|%lu|%lu|%lu", static_cast<unsigned long>(g_model.timers[0].totalMs),
       static_cast<unsigned long>(g_model.timers[1].totalMs),
       static_cast<unsigned long>(g_model.timers[2].totalMs));
@@ -329,14 +395,20 @@ void setup() {
   g_volume = cyd::nvsU8("ktvol", 0);
   if (g_volume >= kVolCount) g_volume = 0;
   g_model.volume = g_volume;
+  g_sleepMinutes = cyd::nvsU8("ktsleep", 5);
+  if (g_sleepMinutes < 1 || g_sleepMinutes > 30) g_sleepMinutes = 5;
+  g_model.sleepMinutes = g_sleepMinutes;
+  g_screenAsleep = false;
+  cyd::setBacklight(true);
+  g_lastActivityMs = millis();
   AlarmConfig alarmCfg;
   alarmCfg.repeatMs = 5000UL + 3UL * (alarmCfg.beepOnMs + alarmCfg.beepOffMs);
   alarmCfg.maxMs = 300000UL;
   g_alarm.configure(alarmCfg);
   g_drawKey = "";
   drawIfNeeded(true);
-  Serial.printf("[boot] done, free heap %u, vol %u%%\n", static_cast<unsigned>(ESP.getFreeHeap()),
-                kVolPct[g_volume]);
+  Serial.printf("[boot] done, free heap %u, vol %u%%, sleep %u min\n",
+                static_cast<unsigned>(ESP.getFreeHeap()), kVolPct[g_volume], g_sleepMinutes);
 }
 
 void loop() {
@@ -381,6 +453,23 @@ void loop() {
       g_alarmEndLogged = true;
       Serial.println("[alarm] 5-minute window ended");
     }
+  }
+
+  // Screen sleep: only when every timer is empty (running, paused with time left, and
+  // finished/TIME'S UP states all keep the screen awake).
+  bool anyActive = false;
+  for (int i = 0; i < 3; ++i) {
+    const TimerState& t = g_model.timers[i];
+    if (t.running || t.finished || t.remainingMs > 0) anyActive = true;
+  }
+  if (anyActive) {
+    g_lastActivityMs = nowMs;
+    if (g_screenAsleep) wakeScreen("timer");
+  } else if (!g_screenAsleep &&
+             nowMs - g_lastActivityMs >= static_cast<uint32_t>(g_sleepMinutes) * 60000UL) {
+    g_screenAsleep = true;
+    cyd::setBacklight(false);
+    Serial.printf("[sleep] screen off after %u min\n", g_sleepMinutes);
   }
 
   drawIfNeeded();
