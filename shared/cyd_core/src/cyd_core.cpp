@@ -203,4 +203,17 @@ void toneOff() {
   ledcWrite(kToneChannel, 0);
 }
 
+void setBacklight(bool on) {
+#ifdef TFT_BL
+  pinMode(TFT_BL, OUTPUT);
+#ifdef TFT_BACKLIGHT_ON
+  digitalWrite(TFT_BL, on ? TFT_BACKLIGHT_ON : !TFT_BACKLIGHT_ON);
+#else
+  digitalWrite(TFT_BL, on ? HIGH : LOW);
+#endif
+#else
+  (void)on;
+#endif
+}
+
 }  // namespace cyd

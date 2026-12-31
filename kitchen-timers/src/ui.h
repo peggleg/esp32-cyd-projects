@@ -13,7 +13,7 @@ constexpr int H = 240;
 constexpr int THEME_X = 272, THEME_Y = 3, THEME_W = 42, THEME_H = 18;
 constexpr int CAL_X = 176, CAL_Y = 3, CAL_W = 34, CAL_H = 18;
 
-enum class Screen { Home, Timer, Converter, Custom };
+enum class Screen { Home, Timer, Converter, Custom, Sleep };
 
 struct Model {
   bool light = true;
@@ -28,6 +28,8 @@ struct Model {
   char convInput[8] = "0";
   bool alarmActive = false;
   bool alarmPhase = false;
+  uint8_t volume = 0;       // 0 = 25%, 1 = 50%, 2 = 100%
+  uint8_t sleepMinutes = 5; // screen off timeout when no timer is active (1..30)
 };
 
 enum class TimerAct {
@@ -45,7 +47,12 @@ bool themeHit(int x, int y);
 bool calHit(int x, int y);
 bool backHit(int x, int y);
 bool homeConvHit(int x, int y);
+bool homeVolHit(int x, int y);
+bool homeSleepHit(int x, int y);
 int homeCardHit(int x, int y);
+bool sleepDecHit(int x, int y);
+bool sleepIncHit(int x, int y);
+bool sleepDoneHit(int x, int y);
 TimerAct timerHit(int x, int y);
 bool customUnitHit(int x, int y);
 // Digit 0..9, 10 = DEL, 11 = OK, -1 = none.

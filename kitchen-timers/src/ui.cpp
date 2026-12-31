@@ -15,6 +15,11 @@ TFT_eSPI* g_tft = nullptr;
 
 constexpr int BACK_X = 6, BACK_Y = 2, BACK_W = 74, BACK_H = 20;
 constexpr int HOME_CONV_X = 214, HOME_CONV_Y = 3, HOME_CONV_W = 48, HOME_CONV_H = 18;
+constexpr int HOME_VOL_X = 238, HOME_VOL_Y = 214, HOME_VOL_W = 74, HOME_VOL_H = 22;
+constexpr int HOME_SLEEP_X = 160, HOME_SLEEP_Y = 214, HOME_SLEEP_W = 74, HOME_SLEEP_H = 22;
+constexpr int SLEEP_DEC_X = 20, SLEEP_DEC_Y = 116, SLEEP_DEC_W = 130, SLEEP_DEC_H = 44;
+constexpr int SLEEP_INC_X = 170, SLEEP_INC_Y = 116, SLEEP_INC_W = 130, SLEEP_INC_H = 44;
+constexpr int SLEEP_DONE_X = 8, SLEEP_DONE_Y = 182, SLEEP_DONE_W = 304, SLEEP_DONE_H = 34;
 
 void text(const char* s, int x, int y, uint8_t font, uint16_t color, uint8_t datum = TL_DATUM) {
   g_tft->setTextFont(font);
@@ -224,7 +229,15 @@ void drawHome(const Model& m) {
     text(state, 18, y + 29, 1, sc);
     drawHomeTimerLive(m, i);
   }
-  text("Tap a timer to set, start or pause it", 8, 228, 1, p.faint);
+  static const uint8_t kVolPct[3] = {25, 50, 100};
+  const uint8_t vi = m.volume < 3 ? m.volume : 0;
+  char volBuf[16];
+  snprintf(volBuf, sizeof(volBuf), "VOL %u%%", kVolPct[vi]);
+  pill(HOME_VOL_X, HOME_VOL_Y, HOME_VOL_W, HOME_VOL_H, volBuf, p.btn, p.btnLine, p.label, 2);
+  char sleepBuf[16];
+  snprintf(sleepBuf, sizeof(sleepBuf), "SLEEP %um", m.sleepMinutes);
+  pill(HOME_SLEEP_X, HOME_SLEEP_Y, HOME_SLEEP_W, HOME_SLEEP_H, sleepBuf, p.btn, p.btnLine, p.label, 2);
+  text("Tap a timer to start", 8, 228, 1, p.faint);
 }
 
 void drawTimer(const Model& m) {
@@ -309,6 +322,28 @@ void drawConverter(const Model& m) {
   text("US cup = 236.6 ml, 1 oz = 28.35 g", 8, 228, 1, p.faint);
 }
 
+void drawSleep(const Model& m) {
+  const Palette& p = palette();
+  drawBackTitle("SLEEP", "< BACK");
+  drawThemeChip(m);
+  g_tft->fillRoundRect(8, 36, W - 16, 68, 10, p.card);
+  g_tft->drawRoundRect(8, 36, W - 16, 68, 10, p.cardLine);
+  text("SCREEN OFF AFTER", W / 2, 46, 1, p.dim, TC_DATUM);
+  char buf[24];
+  snprintf(buf, sizeof(buf), "%u min", static_cast<unsigned>(m.sleepMinutes));
+  text(buf, W / 2, 70, 4, p.ink, MC_DATUM);
+
+  const bool canDec = m.sleepMinutes > 1;
+  const bool canInc = m.sleepMinutes < 30;
+  pill(SLEEP_DEC_X, SLEEP_DEC_Y, SLEEP_DEC_W, SLEEP_DEC_H, "-1 min",
+       canDec ? p.btn : p.btnDisabled, p.btnLine, canDec ? p.label : p.btnDisabledInk, 2);
+  pill(SLEEP_INC_X, SLEEP_INC_Y, SLEEP_INC_W, SLEEP_INC_H, "+1 min",
+       canInc ? p.btn : p.btnDisabled, p.btnLine, canInc ? p.label : p.btnDisabledInk, 2);
+  pill(SLEEP_DONE_X, SLEEP_DONE_Y, SLEEP_DONE_W, SLEEP_DONE_H, "DONE", p.accent, p.accent,
+       p.onAccent, 2, false);
+  text("1-30 min. Any timer with time left keeps it on.", W / 2, 226, 1, p.faint, TC_DATUM);
+}
+
 }  // namespace
 
 void begin(TFT_eSPI* display) { g_tft = display; }
@@ -323,6 +358,26 @@ bool backHit(int x, int y) { return x >= BACK_X && x < BACK_X + BACK_W && y >= B
 bool homeConvHit(int x, int y) {
   return x >= HOME_CONV_X && x < HOME_CONV_X + HOME_CONV_W && y >= HOME_CONV_Y &&
          y < HOME_CONV_Y + HOME_CONV_H;
+}
+bool homeVolHit(int x, int y) {
+  return x >= HOME_VOL_X && x < HOME_VOL_X + HOME_VOL_W && y >= HOME_VOL_Y &&
+         y < HOME_VOL_Y + HOME_VOL_H;
+}
+bool homeSleepHit(int x, int y) {
+  return x >= HOME_SLEEP_X && x < HOME_SLEEP_X + HOME_SLEEP_W && y >= HOME_SLEEP_Y &&
+         y < HOME_SLEEP_Y + HOME_SLEEP_H;
+}
+bool sleepDecHit(int x, int y) {
+  return x >= SLEEP_DEC_X && x < SLEEP_DEC_X + SLEEP_DEC_W && y >= SLEEP_DEC_Y &&
+         y < SLEEP_DEC_Y + SLEEP_DEC_H;
+}
+bool sleepIncHit(int x, int y) {
+  return x >= SLEEP_INC_X && x < SLEEP_INC_X + SLEEP_INC_W && y >= SLEEP_INC_Y &&
+         y < SLEEP_INC_Y + SLEEP_INC_H;
+}
+bool sleepDoneHit(int x, int y) {
+  return x >= SLEEP_DONE_X && x < SLEEP_DONE_X + SLEEP_DONE_W && y >= SLEEP_DONE_Y &&
+         y < SLEEP_DONE_Y + SLEEP_DONE_H;
 }
 int homeCardHit(int x, int y) {
   if (x < 8 || x >= W - 8) return -1;
@@ -400,6 +455,7 @@ void draw(const Model& m) {
     case Screen::Timer: drawTimer(m); break;
     case Screen::Custom: drawCustom(m); break;
     case Screen::Converter: drawConverter(m); break;
+    case Screen::Sleep: drawSleep(m); break;
   }
 }
 
