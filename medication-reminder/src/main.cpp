@@ -23,7 +23,7 @@ namespace {
 
 TFT_eSPI tft = TFT_eSPI();
 medui::Model g_model;
-PortalSpec g_portal{"CYD-Meds", "cyd-meds", "CYD Med Reminder"};
+PortalSpec g_portal{"Medication Reminder", "medication-reminder", "Medication Reminder"};
 
 float g_lat = 0.0f;
 float g_lon = -0.8130f;
@@ -271,16 +271,19 @@ String daysToken(uint8_t days) {
 }
 
 void applyPortalFields(const std::vector<String>& values) {
-  if (values.size() < static_cast<size_t>(kMaxReminders) * 3) return;
+  if (values.size() < static_cast<size_t>(kMaxReminders) * 4) return;
   Schedule tmp;
   for (int i = 0; i < kMaxReminders; ++i) {
-    String name = values[static_cast<size_t>(i) * 3];
-    String time = values[static_cast<size_t>(i) * 3 + 1];
-    String days = values[static_cast<size_t>(i) * 3 + 2];
+    const size_t base = static_cast<size_t>(i) * 4;
+    String name = values[base];
+    String time = values[base + 1];
+    String days = values[base + 2];
+    String dose = values[base + 3];
     name.trim();
     time.trim();
     days.trim();
-    if (name.length() == 0 && time.length() == 0 && days.length() == 0) continue;
+    dose.trim();
+    if (name.length() == 0 && time.length() == 0 && days.length() == 0 && dose.length() == 0) continue;
     if (name.length() == 0 || time.length() == 0 || days.length() == 0) {
       snprintf(g_model.message, sizeof(g_model.message), "Medication %d needs name, time and days", i + 1);
       Serial.printf("[med] portal rejected: slot %d incomplete\n", i + 1);
@@ -298,6 +301,13 @@ void applyPortalFields(const std::vector<String>& values) {
       Serial.printf("[med] portal rejected: slot %d bad days '%s'\n", i + 1, days.c_str());
       return;
     }
+    uint16_t doseTenths = 0;
+    uint8_t doseUnit = 0;
+    if (dose.length() > 0 && !parseDose(dose.c_str(), doseTenths, doseUnit)) {
+      snprintf(g_model.message, sizeof(g_model.message), "Medication %d: dose like 2 tablets", i + 1);
+      Serial.printf("[med] portal rejected: slot %d bad dose '%s'\n", i + 1, dose.c_str());
+      return;
+    }
     if (name.length() >= kReminderNameLen) {
       snprintf(g_model.message, sizeof(g_model.message), "Medication %d name is too long (max 21)", i + 1);
       Serial.printf("[med] portal rejected: slot %d name too long\n", i + 1);
@@ -313,6 +323,8 @@ void applyPortalFields(const std::vector<String>& values) {
     r.hour = hour;
     r.minute = minute;
     r.days = mask;
+    r.doseTenths = doseTenths;
+    r.doseUnit = doseUnit;
     r.enabled = true;
   }
   commitSchedule(tmp);
@@ -322,7 +334,7 @@ void applyPortalFields(const std::vector<String>& values) {
 }
 
 // CSS/JS for the setup portal: only show saved rows (or the first row), and reveal the next
-// row on "+ Add medication". All 24*3 inputs stay in the form, hidden ones submit empty.
+// row on "+ Add medication". All 24*4 inputs stay in the form, hidden ones submit empty.
 std::string buildMedPortalHead() {
   char num[8];
   snprintf(num, sizeof(num), "%d", kMaxReminders);
@@ -336,18 +348,18 @@ std::string buildMedPortalHead() {
   js += "var rows=[];";
   js += "for(var n=1;n<=MAX;n++){";
   js += "var start=document.querySelector(\"label[for='med\"+n+\"n']\");";
-  js += "var end=el('med'+n+'d');";
+  js += "var end=el('med'+n+'q');";
   js += "if(!start||!end)continue;";
   js += "var nodes=[],w=document.createTreeWalker(document.body,NodeFilter.SHOW_ELEMENT),on=false,node;";
   js += "while((node=w.nextNode())){if(node===start)on=true;if(on)nodes.push(node);if(node===end)break;}";
-  js += "var keys=['n','t','d'],filled=false;";
-  js += "for(var j=0;j<3;j++){if(val('med'+n+keys[j]))filled=true;}";
+  js += "var keys=['n','t','d','q'],filled=false;";
+  js += "for(var j=0;j<4;j++){if(val('med'+n+keys[j]))filled=true;}";
   js += "rows.push({n:n,nodes:nodes,filled:filled});";
   js += "}";
   js += "function show(row,vis){for(var i=0;i<row.nodes.length;i++)row.nodes[i].style.display=vis?'':'none';}";
   js += "var visible=0;for(var i=0;i<rows.length;i++){show(rows[i],false);if(rows[i].filled)visible=i+1;}";
   js += "if(visible<1)visible=1;for(var i=0;i<visible;i++)show(rows[i],true);";
-  js += "var last=rows.length?el('med'+rows[rows.length-1].n+'d'):null;";
+  js += "var last=rows.length?el('med'+rows[rows.length-1].n+'q'):null;";
   js += "if(!last||!last.parentNode)return;";
   js += "var add=document.createElement('button');add.type='button';add.id='med-add';add.textContent='+ Add medication';";
   js += "last.parentNode.insertBefore(add,last.nextSibling);";
@@ -359,7 +371,7 @@ std::string buildMedPortalHead() {
 
 void buildPortalFields() {
   g_portal.fields.clear();
-  g_portal.fields.reserve(static_cast<size_t>(kMaxReminders) * 3);
+  g_portal.fields.reserve(static_cast<size_t>(kMaxReminders) * 4);
   g_portal.headHtml = buildMedPortalHead();
   for (int i = 0; i < kMaxReminders; ++i) {
     char label[80];
@@ -402,6 +414,23 @@ void buildPortalFields() {
       out = i < g_sched.count ? daysToken(g_sched.items[i].days) : String("");
     };
     g_portal.fields.push_back(daysField);
+
+    PortalField doseField;
+    snprintf(id, sizeof(id), "med%dq", i + 1);
+    snprintf(label, sizeof(label), "Medication %d dose (e.g. 1 tablet, 2 tablets, 5 ml)", i + 1);
+    doseField.id = id;
+    doseField.label = label;
+    doseField.length = 16;
+    doseField.load = [i](String& out) {
+      if (i < g_sched.count) {
+        char buf[32];
+        formatDose(g_sched.items[i].doseTenths, g_sched.items[i].doseUnit, buf, sizeof(buf));
+        out = buf;
+      } else {
+        out = "";
+      }
+    };
+    g_portal.fields.push_back(doseField);
   }
   g_portal.saveFields = [](const std::vector<String>& values) { applyPortalFields(values); };
 }
@@ -454,6 +483,7 @@ void beginAdd() {
   g_model.draft.days = 0x7F;
   g_model.draft.name[0] = 0;
   g_model.timeDigits[0] = 0;
+  g_model.doseDigits[0] = 0;
   g_model.shift = true;  // start new names with a capital
   moveTo(medui::Screen::Edit);
 }
@@ -465,6 +495,7 @@ void beginEdit(int idx) {
   g_model.draft = g_sched.items[idx];
   g_model.draft.enabled = true;
   g_model.timeDigits[0] = 0;
+  g_model.doseDigits[0] = 0;
   g_model.shift = false;
   moveTo(medui::Screen::Edit);
 }
@@ -473,7 +504,7 @@ void saveDraft() {
   Reminder r = g_model.draft;
   trimName(r.name);
   if (!validReminder(r)) {
-    snprintf(g_model.message, sizeof(g_model.message), "Enter a name and pick at least one day");
+    snprintf(g_model.message, sizeof(g_model.message), "Enter a name, dose and at least one day");
     refreshModel();
     g_drawKey = "";
     return;
@@ -720,6 +751,11 @@ void handleTap() {
         moveTo(medui::Screen::Days);
         return;
       }
+      if (medui::editDoseHit(x, y)) {
+        cyd::suppressTouch(160);
+        moveTo(medui::Screen::Dose);
+        return;
+      }
       if (medui::saveHit(x, y)) {
         cyd::suppressTouch(240);
         saveDraft();
@@ -819,6 +855,67 @@ void handleTap() {
       g_drawKey = "";
       return;
     }
+    case medui::Screen::Dose: {
+      if (medui::backHit(x, y)) {
+        cyd::suppressTouch(150);
+        moveTo(medui::Screen::Edit);
+        return;
+      }
+      if (medui::doseAmountHit(x, y)) {
+        cyd::suppressTouch(150);
+        if (g_model.draft.doseTenths > 0) formatDoseAmount(g_model.draft.doseTenths, g_model.doseDigits, sizeof(g_model.doseDigits));
+        else g_model.doseDigits[0] = 0;
+        moveTo(medui::Screen::DoseAmount);
+        return;
+      }
+      const int u = medui::doseUnitHit(x, y);
+      if (u >= 1) {
+        g_model.draft.doseUnit = static_cast<uint8_t>(u);
+        cyd::suppressTouch(120);
+        g_drawKey = "";
+        return;
+      }
+      if (medui::doseDoneHit(x, y)) {
+        cyd::suppressTouch(150);
+        moveTo(medui::Screen::Edit);
+        return;
+      }
+      return;
+    }
+    case medui::Screen::DoseAmount: {
+      if (medui::backHit(x, y)) {
+        cyd::suppressTouch(150);
+        moveTo(medui::Screen::Dose);
+        return;
+      }
+      const int k = medui::doseKeyHit(x, y);
+      if (k < 0) return;
+      if (k == 12) {
+        uint16_t tenths = 0;
+        if (parseDoseAmountDigits(g_model.doseDigits, tenths)) {
+          g_model.draft.doseTenths = tenths;
+          moveTo(medui::Screen::Dose);
+        }
+      } else if (k == 11) {
+        const size_t n = strlen(g_model.doseDigits);
+        if (n > 0) g_model.doseDigits[n - 1] = 0;
+      } else if (k == 10) {
+        const size_t n = strlen(g_model.doseDigits);
+        if (n > 0 && n < 4 && !strchr(g_model.doseDigits, '.')) {
+          g_model.doseDigits[n] = '.';
+          g_model.doseDigits[n + 1] = 0;
+        }
+      } else if (k >= 0 && k <= 9) {
+        const size_t n = strlen(g_model.doseDigits);
+        if (n < 4) {
+          g_model.doseDigits[n] = static_cast<char>('0' + k);
+          g_model.doseDigits[n + 1] = 0;
+        }
+      }
+      cyd::suppressTouch(110);
+      g_drawKey = "";
+      return;
+    }
   }
 }
 
@@ -839,9 +936,10 @@ void drawIfNeeded(bool force = false) {
       static_cast<long>(g_model.next.due), g_model.next.overdue ? 1 : 0, g_model.todayCount,
       g_model.todayPage, g_model.listPage, static_cast<int>(g_model.screen),
       g_model.alarmActive ? 1 : 0, g_model.alarmPhase ? 1 : 0, g_model.message);
-  add("|%d|%d|%d|%s|%u|%u|%u|%s", g_model.editIndex, g_model.deleteArmed ? 1 : 0,
+  add("|%d|%d|%d|%s|%u|%u|%u|%u|%u|%s|%s", g_model.editIndex, g_model.deleteArmed ? 1 : 0,
       g_model.shift ? 1 : 0, g_model.draft.name, g_model.draft.hour, g_model.draft.minute,
-      g_model.draft.days, g_model.timeDigits);
+      g_model.draft.days, g_model.draft.doseTenths, g_model.draft.doseUnit, g_model.timeDigits,
+      g_model.doseDigits);
   for (int i = 0; i < kMaxReminders; ++i) {
     add("|%u:%u", g_model.statusDay[i], g_model.statusVal[i]);
   }
@@ -865,7 +963,7 @@ void setup() {
   buildPortalFields();
   loadTaken();
   refreshModel();
-  medui::drawBoot("Med Reminder", "Connecting to Wi-Fi...");
+  medui::drawBoot("Medication Reminder", "Connecting to Wi-Fi...");
 
   ensureProvisioned(g_portal, showPortal);
   if (!loadLocation(g_lat, g_lon)) Serial.println("[boot] location missing after provisioning");
@@ -877,7 +975,7 @@ void setup() {
   loadSchedule();
   loadTaken();
 
-  medui::drawBoot("Med Reminder", "Setting the clock...");
+  medui::drawBoot("Medication Reminder", "Setting the clock...");
   const uint32_t clockStart = millis();
   while (!cyd::clockReady() && millis() - clockStart < 12000) delay(250);
   Serial.printf("[clock] ready=%d now=%ld\n", cyd::clockReady() ? 1 : 0,

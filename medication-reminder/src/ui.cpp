@@ -16,6 +16,12 @@ constexpr int TODAY_PREV_X = 196, TODAY_PREV_Y = 123, TODAY_PREV_W = 22, TODAY_P
 constexpr int TODAY_NEXT_X = 290, TODAY_NEXT_Y = 123, TODAY_NEXT_W = 22, TODAY_NEXT_H = 14;
 constexpr int LIST_PREV_X = 164, LIST_PREV_Y = 208, LIST_PREV_W = 30, LIST_PREV_H = 24;
 constexpr int LIST_NEXT_X = 282, LIST_NEXT_Y = 208, LIST_NEXT_W = 30, LIST_NEXT_H = 24;
+constexpr int DOSE_AMOUNT_X = 8, DOSE_AMOUNT_Y = 70, DOSE_AMOUNT_W = 304, DOSE_AMOUNT_H = 32;
+constexpr int DOSE_UNIT_X0 = 10, DOSE_UNIT_Y0 = 108, DOSE_UNIT_W = 56, DOSE_UNIT_H = 32;
+constexpr int DOSE_UNIT_DX = 60, DOSE_UNIT_DY = 36;
+constexpr int DOSE_DONE_X = 8, DOSE_DONE_Y = 190, DOSE_DONE_W = 304, DOSE_DONE_H = 34;
+constexpr int AMT_X0 = 8, AMT_Y0 = 92, AMT_W = 70, AMT_H = 30, AMT_DX = 76, AMT_DY = 35;
+constexpr int AMT_OK_X = 8, AMT_OK_Y = 200, AMT_OK_W = 304, AMT_OK_H = 32;
 
 void text(const char* s, int x, int y, uint8_t font, uint16_t color, uint8_t datum = TL_DATUM) {
   g_tft->setTextFont(font);
@@ -114,7 +120,7 @@ void drawMain(const Model& m) {
   char buf[96];
   g_tft->fillRect(0, 0, W, 24, p.bar);
   g_tft->fillRect(0, 23, W, 1, p.cardLine);
-  text("MED REMINDER", 8, 5, 2, p.label);
+  text("MEDICATION REMINDER", 8, 5, 2, p.label);
   char clock[12] = "--:--";
   if (m.haveClock) timeStr(m.now, clock, sizeof(clock));
   text(clock, 262, 5, 2, p.ink, TR_DATUM);
@@ -134,7 +140,7 @@ void drawMain(const Model& m) {
     g_tft->drawRoundRect(cardX, 30, cardW, 176, 10, p.cardLine);
     text("No medications yet", W / 2, 54, 4, p.ink, MC_DATUM);
     text("Tap MEDS below to add one on the device.", W / 2, 96, 2, p.dim, MC_DATUM);
-    text("Each entry needs a name, time and days.", W / 2, 114, 2, p.dim, MC_DATUM);
+    text("Name, dose, time and days.", W / 2, 114, 2, p.dim, MC_DATUM);
     snprintf(buf, sizeof(buf), "Up to %d dose entries.", kMaxReminders);
     text(buf, W / 2, 142, 2, p.accent, MC_DATUM);
     text("SETUP stays available for Wi-Fi and location.", W / 2, 164, 1, p.faint, MC_DATUM);
@@ -156,16 +162,22 @@ void drawMain(const Model& m) {
       text("No upcoming doses", 18, 64, 4, p.dim);
     } else {
       const Reminder& r = m.sched.items[m.next.index];
-      text(overdue ? "DOSE DUE" : "NEXT DOSE", 18, 38, 2, overdue ? cardAlert : p.label);
+      text(overdue ? "DOSE DUE" : "NEXT DOSE", 18, 32, 2, overdue ? cardAlert : p.label);
 
       g_tft->setTextFont(4);
       const int nameW = g_tft->textWidth(r.name);
-      if (nameW <= 150) text(r.name, 18, 54, 4, cardInk);
-      else text(r.name, 18, 63, 2, cardInk);
+      if (nameW <= 150) text(r.name, 18, 48, 4, cardInk);
+      else text(r.name, 18, 58, 2, cardInk);
 
       char tstr[12];
       timeStr(m.next.due, tstr, sizeof(tstr));
-      text(tstr, 302, 54, 4, overdue ? cardAlert : p.accent, TR_DATUM);
+      text(tstr, 302, 48, 4, overdue ? cardAlert : p.accent, TR_DATUM);
+
+      char doseBuf[32];
+      formatDose(r.doseTenths, r.doseUnit, doseBuf, sizeof(doseBuf));
+      if (doseBuf[0]) {
+        text(doseBuf, 18, 77, 2, pulse ? p.onAccent : (overdue ? p.bad : p.accent));
+      }
 
       if (overdue) {
         char d[24];
@@ -241,6 +253,13 @@ void drawMain(const Model& m) {
         status = "DUE";
         sc = p.bad;
         tc = p.bad;
+      } else {
+        char doseBuf[32];
+        formatDose(r.doseTenths, r.doseUnit, doseBuf, sizeof(doseBuf));
+        if (doseBuf[0]) {
+          status = doseBuf;
+          sc = p.dim;
+        }
       }
       text(buf, 18, y, 2, tc);
       text(r.name, 58, y, 2, tc);
@@ -277,6 +296,15 @@ void drawList(const Model& m) {
     g_tft->fillRoundRect(8, y, W - 16, 20, 6, p.card);
     g_tft->drawRoundRect(8, y, W - 16, 20, 6, p.cardLine);
     text(r.name, 16, y + 2, 2, p.ink);
+    char doseBuf[32];
+    formatDose(r.doseTenths, r.doseUnit, doseBuf, sizeof(doseBuf));
+    if (doseBuf[0]) {
+      g_tft->setTextFont(2);
+      const int nameW = g_tft->textWidth(r.name);
+      g_tft->setTextFont(1);
+      const int doseW = g_tft->textWidth(doseBuf);
+      if (16 + nameW + 6 + doseW <= 194) text(doseBuf, 16 + nameW + 6, y + 6, 1, p.dim);
+    }
     snprintf(buf, sizeof(buf), "%02u:%02u", r.hour, r.minute);
     text(buf, 242, y + 2, 2, p.ink, TR_DATUM);
     daysLabel(r.days, buf, sizeof(buf));
@@ -305,24 +333,27 @@ void drawList(const Model& m) {
 void drawEdit(const Model& m) {
   const Palette& p = palette();
   drawSubTop(m, "MEDICATION", "< MEDS");
-  const int rowY[3] = {30, 70, 110};
-  const char* labels[3] = {"NAME", "TIME", "DAYS"};
+  const int rowY[4] = {28, 60, 92, 124};
+  const char* labels[4] = {"NAME", "TIME", "DAYS", "DOSE"};
   const bool hasName = m.draft.name[0] != 0;
   char timeVal[12];
   snprintf(timeVal, sizeof(timeVal), "%02u:%02u", m.draft.hour, m.draft.minute);
   char daysVal[32];
   if (m.draft.days == 0) snprintf(daysVal, sizeof(daysVal), "Pick days");
   else daysLabel(m.draft.days, daysVal, sizeof(daysVal));
-  const char* values[3] = {hasName ? m.draft.name : "(tap to enter name)", timeVal, daysVal};
-  const bool isPlaceholder[3] = {!hasName, false, m.draft.days == 0};
-  for (int i = 0; i < 3; ++i) {
-    g_tft->fillRoundRect(8, rowY[i], W - 16, 34, 8, p.card);
-    g_tft->drawRoundRect(8, rowY[i], W - 16, 34, 8, p.cardLine);
-    text(labels[i], 16, rowY[i] + 4, 1, p.dim);
-    text(values[i], 16, rowY[i] + 16, 2, isPlaceholder[i] ? p.faint : p.ink);
+  char doseVal[32];
+  formatDose(m.draft.doseTenths, m.draft.doseUnit, doseVal, sizeof(doseVal));
+  const char* values[4] = {hasName ? m.draft.name : "(tap to enter name)", timeVal, daysVal,
+                           doseVal[0] ? doseVal : "(tap to set dose)"};
+  const bool isPlaceholder[4] = {!hasName, false, m.draft.days == 0, doseVal[0] == 0};
+  for (int i = 0; i < 4; ++i) {
+    g_tft->fillRoundRect(8, rowY[i], W - 16, 28, 8, p.card);
+    g_tft->drawRoundRect(8, rowY[i], W - 16, 28, 8, p.cardLine);
+    text(labels[i], 16, rowY[i] + 2, 1, p.dim);
+    text(values[i], 16, rowY[i] + 10, 2, isPlaceholder[i] ? p.faint : p.ink);
   }
   const bool canSave = validReminder(m.draft);
-  pill(8, 154, W - 16, 32, "SAVE", canSave ? p.accent : p.btnDisabled, p.accent,
+  pill(8, 158, W - 16, 30, "SAVE", canSave ? p.accent : p.btnDisabled, p.accent,
        canSave ? p.onAccent : p.btnDisabledInk, 2, false);
   if (m.editIndex >= 0) {
     if (m.deleteArmed) {
@@ -331,7 +362,7 @@ void drawEdit(const Model& m) {
       pill(8, 194, W - 16, 30, "DELETE", p.btn, p.dangerLine, p.bad, 2);
     }
   } else {
-    text("Fill Name, Time and Days, then SAVE.", W / 2, 204, 1, p.faint, TC_DATUM);
+    text("Fill Name, Time, Days and Dose, then SAVE.", W / 2, 200, 1, p.faint, TC_DATUM);
   }
 }
 
@@ -423,6 +454,72 @@ void drawDays(const Model& m) {
        ok ? p.dim : p.warn, TC_DATUM);
 }
 
+void drawDose(const Model& m) {
+  const Palette& p = palette();
+  drawSubTop(m, "DOSE", "< BACK");
+  char buf[32];
+  formatDose(m.draft.doseTenths, m.draft.doseUnit, buf, sizeof(buf));
+  g_tft->fillRoundRect(8, 28, W - 16, 36, 8, p.card);
+  g_tft->drawRoundRect(8, 28, W - 16, 36, 8, p.cardLine);
+  if (buf[0]) text(buf, W / 2, 46, 4, p.ink, MC_DATUM);
+  else text("Set amount and unit", W / 2, 46, 2, p.faint, MC_DATUM);
+
+  g_tft->fillRoundRect(DOSE_AMOUNT_X, DOSE_AMOUNT_Y, DOSE_AMOUNT_W, DOSE_AMOUNT_H, 8, p.card);
+  g_tft->drawRoundRect(DOSE_AMOUNT_X, DOSE_AMOUNT_Y, DOSE_AMOUNT_W, DOSE_AMOUNT_H, 8, p.cardLine);
+  text("AMOUNT", DOSE_AMOUNT_X + 8, DOSE_AMOUNT_Y + 6, 1, p.dim);
+  if (m.draft.doseTenths > 0) {
+    char amt[8];
+    formatDoseAmount(m.draft.doseTenths, amt, sizeof(amt));
+    text(amt, DOSE_AMOUNT_X + DOSE_AMOUNT_W - 8, DOSE_AMOUNT_Y + 9, 2, p.ink, TR_DATUM);
+  } else {
+    text("Tap to enter", DOSE_AMOUNT_X + DOSE_AMOUNT_W - 8, DOSE_AMOUNT_Y + 9, 2, p.faint, TR_DATUM);
+  }
+
+  for (int u = 1; u <= kDoseUnitCount; ++u) {
+    const int idx = u - 1;
+    const int row = idx / 5, col = idx % 5;
+    const int x = DOSE_UNIT_X0 + col * DOSE_UNIT_DX;
+    const int y = DOSE_UNIT_Y0 + row * DOSE_UNIT_DY;
+    const bool on = m.draft.doseUnit == u;
+    const char* label = doseUnitName(static_cast<uint8_t>(u), false);
+    if (on) pill(x, y, DOSE_UNIT_W, DOSE_UNIT_H, label, p.accent, p.accent, p.onAccent, 1, false);
+    else pill(x, y, DOSE_UNIT_W, DOSE_UNIT_H, label, p.btn, p.btnLine, p.label, 1);
+  }
+
+  const bool ok = validDose(m.draft.doseTenths, m.draft.doseUnit);
+  pill(DOSE_DONE_X, DOSE_DONE_Y, DOSE_DONE_W, DOSE_DONE_H, "DONE", ok ? p.accent : p.btnDisabled,
+       p.accent, ok ? p.onAccent : p.btnDisabledInk, 2, false);
+  text(ok ? "Tap DONE to return" : "Pick amount and unit", W / 2, 228, 1, ok ? p.dim : p.faint,
+       TC_DATUM);
+}
+
+void drawDoseAmount(const Model& m) {
+  const Palette& p = palette();
+  drawSubTop(m, "AMOUNT", "< BACK");
+  g_tft->fillRoundRect(8, 28, W - 16, 46, 8, p.card);
+  g_tft->drawRoundRect(8, 28, W - 16, 46, 8, p.cardLine);
+  const bool empty = m.doseDigits[0] == 0;
+  uint16_t tenths = 0;
+  const bool valid = !empty && parseDoseAmountDigits(m.doseDigits, tenths);
+  const uint16_t dc = empty ? p.faint : (valid ? p.ink : p.bad);
+  text(empty ? "0" : m.doseDigits, W / 2, 51, 4, dc, MC_DATUM);
+  if (!empty && !valid) {
+    text("Use 0.1-99.9 (one decimal max)", W / 2, 78, 1, p.bad, TC_DATUM);
+  } else {
+    text("Type amount (e.g. 0.5, 2, 10)", W / 2, 78, 1, p.dim, TC_DATUM);
+  }
+
+  static const char* const kKeys[12] = {"1", "2", "3", "4", "5", "6",
+                                        "7", "8", "9", "0", ".", "DEL"};
+  for (int i = 0; i < 12; ++i) {
+    const int r = i / 4, c = i % 4;
+    pill(AMT_X0 + c * AMT_DX, AMT_Y0 + r * AMT_DY, AMT_W, AMT_H, kKeys[i], p.btn, p.btnLine,
+         p.label, 2);
+  }
+  if (valid) pill(AMT_OK_X, AMT_OK_Y, AMT_OK_W, AMT_OK_H, "OK", p.accent, p.accent, p.onAccent, 2, false);
+  else pill(AMT_OK_X, AMT_OK_Y, AMT_OK_W, AMT_OK_H, "OK", p.btnDisabled, p.btnLine, p.btnDisabledInk, 2);
+}
+
 }  // namespace
 
 void begin(TFT_eSPI* display) { g_tft = display; }
@@ -477,11 +574,51 @@ bool listNextHit(int x, int y) {
          y < LIST_NEXT_Y + LIST_NEXT_H;
 }
 bool listAddHit(int x, int y) { return x >= 8 && x < 158 && y >= 208 && y < 232; }
-bool editNameHit(int x, int y) { return x >= 8 && x < W - 8 && y >= 30 && y < 64; }
-bool editTimeHit(int x, int y) { return x >= 8 && x < W - 8 && y >= 70 && y < 104; }
-bool editDaysHit(int x, int y) { return x >= 8 && x < W - 8 && y >= 110 && y < 144; }
-bool saveHit(int x, int y) { return x >= 8 && x < W - 8 && y >= 154 && y < 186; }
+bool editNameHit(int x, int y) { return x >= 8 && x < W - 8 && y >= 28 && y < 56; }
+bool editTimeHit(int x, int y) { return x >= 8 && x < W - 8 && y >= 60 && y < 88; }
+bool editDaysHit(int x, int y) { return x >= 8 && x < W - 8 && y >= 92 && y < 120; }
+bool editDoseHit(int x, int y) { return x >= 8 && x < W - 8 && y >= 124 && y < 152; }
+bool saveHit(int x, int y) { return x >= 8 && x < W - 8 && y >= 158 && y < 188; }
 bool deleteHit(int x, int y) { return x >= 8 && x < W - 8 && y >= 194 && y < 224; }
+bool doseAmountHit(int x, int y) {
+  return x >= DOSE_AMOUNT_X && x < DOSE_AMOUNT_X + DOSE_AMOUNT_W && y >= DOSE_AMOUNT_Y &&
+         y < DOSE_AMOUNT_Y + DOSE_AMOUNT_H;
+}
+int doseUnitHit(int x, int y) {
+  int row = -1;
+  if (y >= DOSE_UNIT_Y0 && y < DOSE_UNIT_Y0 + DOSE_UNIT_H) row = 0;
+  else if (y >= DOSE_UNIT_Y0 + DOSE_UNIT_DY && y < DOSE_UNIT_Y0 + DOSE_UNIT_DY + DOSE_UNIT_H) row = 1;
+  if (row < 0) return -1;
+  for (int col = 0; col < 5; ++col) {
+    const int bx = DOSE_UNIT_X0 + col * DOSE_UNIT_DX;
+    if (x >= bx && x < bx + DOSE_UNIT_W) return 1 + row * 5 + col;
+  }
+  return -1;
+}
+bool doseDoneHit(int x, int y) {
+  return x >= DOSE_DONE_X && x < DOSE_DONE_X + DOSE_DONE_W && y >= DOSE_DONE_Y &&
+         y < DOSE_DONE_Y + DOSE_DONE_H;
+}
+int doseKeyHit(int x, int y) {
+  if (y >= AMT_Y0 && y < AMT_Y0 + 3 * AMT_DY) {
+    const int row = (y - AMT_Y0) / AMT_DY;
+    const int dy = (y - AMT_Y0) % AMT_DY;
+    if (row < 0 || row > 2 || dy >= AMT_H) return -1;
+    for (int col = 0; col < 4; ++col) {
+      const int bx = AMT_X0 + col * AMT_DX;
+      if (x >= bx && x < bx + AMT_W) {
+        const int idx = row * 4 + col;
+        if (idx < 9) return idx + 1;
+        if (idx == 9) return 0;
+        if (idx == 10) return 10;  // '.'
+        return 11;                 // DEL
+      }
+    }
+    return -1;
+  }
+  if (y >= AMT_OK_Y && y < AMT_OK_Y + AMT_OK_H && x >= AMT_OK_X && x < AMT_OK_X + AMT_OK_W) return 12;
+  return -1;
+}
 int keypadHit(int x, int y) {
   const int x0 = 7, y0 = 68, kw = 42, kh = 26, gx = 44, gy = 28;
   if (x < x0 || x >= x0 + 7 * gx - 2 || y < y0 || y >= y0 + 6 * gy - 2) return -1;
@@ -555,9 +692,9 @@ void drawMessage(const char* title, const char* line1, const char* line2) {
 void drawPortal(const char* apName, const char* ip) {
   const Palette& p = palette();
   g_tft->fillScreen(p.bg);
-  text("Med Reminder setup", W / 2, 28, 4, p.ink, MC_DATUM);
+  text("Medication Reminder", W / 2, 28, 4, p.ink, MC_DATUM);
   text("1. Join Wi-Fi", 16, 58, 2, p.dim);
-  text(apName ? apName : "CYD-Meds", 16, 74, 4, p.accent);
+  text(apName ? apName : "Medication Reminder", 16, 74, 4, p.accent);
   text("2. Open", 16, 112, 2, p.dim);
   text(ip ? ip : "192.168.4.1", 70, 110, 4, p.ink);
   text("3. Enter Wi-Fi, home latitude/longitude,", 16, 146, 2, p.ink);
@@ -578,6 +715,8 @@ void draw(const Model& m) {
     case Screen::NamePad: drawNamePad(m); break;
     case Screen::TimePad: drawTimePad(m); break;
     case Screen::Days: drawDays(m); break;
+    case Screen::Dose: drawDose(m); break;
+    case Screen::DoseAmount: drawDoseAmount(m); break;
   }
 }
 

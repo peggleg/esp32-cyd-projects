@@ -7,8 +7,24 @@
 
 constexpr int kMaxReminders = 24;
 constexpr int kReminderNameLen = 22;
-// 24 worst-case entries (21-char name, time, 7-char mask, separators) fit easily in 1024.
-constexpr int kScheduleTextLen = 1024;
+// 24 worst-case entries (21-char name, time, 7-char mask, dose, separators) fit in 1536.
+constexpr int kScheduleTextLen = 1536;
+constexpr uint16_t kMaxDoseTenths = 999;  // 99.9
+
+enum class DoseUnit : uint8_t {
+  None = 0,
+  Tablet = 1,
+  Pill,
+  Capsule,
+  Ml,
+  Drop,
+  Spray,
+  Puff,
+  Sachet,
+  Patch,
+  Unit,
+};
+constexpr int kDoseUnitCount = 10;
 
 // Day mask bits: bit 0 = Monday ... bit 6 = Sunday.
 struct Reminder {
@@ -16,6 +32,8 @@ struct Reminder {
   uint8_t hour = 8;
   uint8_t minute = 0;
   uint8_t days = 0x7F;
+  uint16_t doseTenths = 0;  // 0 = blank/legacy (no dose), else 0.1 steps
+  uint8_t doseUnit = 0;     // DoseUnit value; 0 when blank
   bool enabled = true;
 };
 
@@ -60,8 +78,19 @@ bool sameLocalDay(time_t a, time_t b);
 void trimName(char* name);
 // Non-empty (after trim) and shorter than kReminderNameLen.
 bool validName(const char* name);
-// Valid name, at least one day selected and a valid 24-hour time.
+// Valid name, at least one day selected, a valid 24-hour time and a dose.
 bool validReminder(const Reminder& r);
+
+// --- dose helpers ------------------------------------------------------------
+bool validDose(uint16_t tenths, uint8_t unit);
+void formatDoseAmount(uint16_t tenths, char* out, size_t len);
+void formatDose(uint16_t tenths, uint8_t unit, char* out, size_t len);
+const char* doseUnitName(uint8_t unit, bool plural);
+uint8_t doseUnitFromName(const char* token);
+// Parses "<amount> <unit>" (e.g. "2 tablets", "5 ml"); accepts singular/plural unit names.
+bool parseDose(const char* text, uint16_t& tenths, uint8_t& unit);
+// Parses keypad input (up to one decimal, 0.1..99.9) into tenths.
+bool parseDoseAmountDigits(const char* digits, uint16_t& tenths);
 // Adds (index < 0) or replaces (index >= 0) a validated entry. Fails when full or invalid.
 bool setScheduleEntry(Schedule& s, int index, const Reminder& r);
 // Removes an entry and shifts later ones down.

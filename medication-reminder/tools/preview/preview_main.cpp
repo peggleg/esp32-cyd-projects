@@ -56,7 +56,7 @@ medui::Model makeModel(time_t now, bool light) {
   m.light = light;
   m.haveClock = true;
   m.now = now;
-  parseSchedule("Metformin 08:00 daily; Vitamin D 12:30 weekdays; Atorvastatin 20:00 daily", m.sched);
+  parseSchedule("Metformin 08:00 daily 2 tablets; Vitamin D 12:30 weekdays 1 capsule; Atorvastatin 20:00 daily 1 tablet", m.sched);
   m.next = nextDose(m.sched, now, m.statusDay, m.statusVal);
   m.todayCount = todaysDoses(m.sched, now, m.todayIdx, kMaxReminders);
   return m;
@@ -74,6 +74,8 @@ medui::Model makeManyModel(time_t now, bool light) {
     r.hour = static_cast<uint8_t>(8 + (i * 15) / 60);
     r.minute = static_cast<uint8_t>((i * 15) % 60);
     r.days = 0x7F;
+    r.doseTenths = static_cast<uint16_t>(((i % 3) + 1) * 10);
+    r.doseUnit = static_cast<uint8_t>(DoseUnit::Tablet);
     setScheduleEntry(m.sched, -1, r);
   }
   for (int i = 0; i < 4; ++i) {
@@ -186,5 +188,25 @@ int main() {
   m.draft.days = 0x1F;
   medui::draw(m);
   savePng("tools/preview/out_med_days.png");
+
+  // Dose picker and amount keypad.
+  m = makeModel(now, true);
+  m.screen = medui::Screen::Dose;
+  m.editIndex = -1;
+  m.draft = Reminder{};
+  snprintf(m.draft.name, sizeof(m.draft.name), "Metformin");
+  m.draft.doseTenths = 20;
+  m.draft.doseUnit = static_cast<uint8_t>(DoseUnit::Tablet);
+  medui::draw(m);
+  savePng("tools/preview/out_med_dose.png");
+
+  m = makeModel(now, true);
+  m.screen = medui::Screen::DoseAmount;
+  m.editIndex = -1;
+  m.draft = Reminder{};
+  snprintf(m.draft.name, sizeof(m.draft.name), "Metformin");
+  snprintf(m.doseDigits, sizeof(m.doseDigits), "2.5");
+  medui::draw(m);
+  savePng("tools/preview/out_med_amount.png");
   return 0;
 }

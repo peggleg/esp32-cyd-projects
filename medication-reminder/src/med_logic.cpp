@@ -25,13 +25,67 @@ void trimCopy(char* dst, size_t dstLen, const char* src, size_t srcLen) {
   dst[srcLen] = 0;
 }
 
+struct DoseWords {
+  const char* singular;
+  const char* plural;
+};
+
+const DoseWords kDoseWords[] = {
+    {nullptr, nullptr},       // None
+    {"tablet", "tablets"},    // 1
+    {"pill", "pills"},        // 2
+    {"capsule", "capsules"},  // 3
+    {"ml", "ml"},             // 4
+    {"drop", "drops"},        // 5
+    {"spray", "sprays"},      // 6
+    {"puff", "puffs"},        // 7
+    {"sachet", "sachets"},    // 8
+    {"patch", "patches"},     // 9
+    {"unit", "units"},        // 10
+};
+
+bool parseAmountToken(const char* s, uint16_t& tenths) {
+  if (!s || !*s) return false;
+  const size_t len = strlen(s);
+  if (len > 4) return false;
+  int whole = 0;
+  int frac = -1;
+  int digits = 0;
+  bool dot = false;
+  for (size_t i = 0; i < len; ++i) {
+    const char c = s[i];
+    if (c >= '0' && c <= '9') {
+      ++digits;
+      const int d = c - '0';
+      if (!dot) {
+        whole = whole * 10 + d;
+        if (whole > 99) return false;
+      } else {
+        if (frac >= 0) return false;
+        frac = d;
+      }
+    } else if (c == '.') {
+      if (dot || digits == 0) return false;
+      dot = true;
+    } else {
+      return false;
+    }
+  }
+  if (digits == 0) return false;
+  if (dot && frac < 0) return false;
+  const int t = whole * 10 + (frac < 0 ? 0 : frac);
+  if (t < 1 || t > kMaxDoseTenths) return false;
+  tenths = static_cast<uint16_t>(t);
+  return true;
+}
+
 bool parseEntry(const char* entry, size_t len, Reminder& r) {
-  char buf[128];
+  char buf[160];
   if (len >= sizeof(buf)) return false;
   memcpy(buf, entry, len);
   buf[len] = 0;
 
-  // Split off the last two whitespace-separated tokens: days and HH:MM.
+  // Tokens from the right: optional "<amount> <unit>", then days and HH:MM.
   char* end = buf + strlen(buf);
   auto prevToken = [&](char*& tokStart) -> bool {
     while (end > buf && isspace(static_cast<unsigned char>(end[-1]))) --end;
@@ -44,10 +98,33 @@ bool parseEntry(const char* entry, size_t len, Reminder& r) {
     return true;
   };
 
+  char* t1 = nullptr;
+  char* t2 = nullptr;
+  if (!prevToken(t1)) return false;
+  if (!prevToken(t2)) return false;
+
+  uint16_t doseTenths = 0;
+  uint8_t doseUnit = 0;
+  bool hasDose = false;
+  const uint8_t maybeUnit = doseUnitFromName(t1);
+  if (maybeUnit != 0) {
+    uint16_t maybeTenths = 0;
+    if (parseAmountToken(t2, maybeTenths)) {
+      hasDose = true;
+      doseTenths = maybeTenths;
+      doseUnit = maybeUnit;
+    }
+  }
+
   char* daysTok = nullptr;
   char* timeTok = nullptr;
-  if (!prevToken(daysTok)) return false;
-  if (!prevToken(timeTok)) return false;
+  if (hasDose) {
+    if (!prevToken(daysTok)) return false;
+    if (!prevToken(timeTok)) return false;
+  } else {
+    daysTok = t1;
+    timeTok = t2;
+  }
 
   const uint8_t mask = daysFromToken(daysTok);
   if (mask == 0) return false;
@@ -65,6 +142,8 @@ bool parseEntry(const char* entry, size_t len, Reminder& r) {
   r.hour = static_cast<uint8_t>(h);
   r.minute = static_cast<uint8_t>(m);
   r.days = mask;
+  r.doseTenths = doseTenths;
+  r.doseUnit = doseUnit;
   r.enabled = true;
   return true;
 }
@@ -144,8 +223,16 @@ bool formatSchedule(const Schedule& s, char* out, size_t len) {
       mask[7] = 0;
       snprintf(days, sizeof(days), "%s", mask);
     }
-    char full[128];
-    snprintf(full, sizeof(full), "%s%s %02u:%02u %s", i ? "; " : "", r.name, r.hour, r.minute, days);
+    char dose[32] = "";
+    if (validDose(r.doseTenths, r.doseUnit)) formatDose(r.doseTenths, r.doseUnit, dose, sizeof(dose));
+    char full[160];
+    if (dose[0]) {
+      snprintf(full, sizeof(full), "%s%s %02u:%02u %s %s", i ? "; " : "", r.name, r.hour, r.minute,
+               days, dose);
+    } else {
+      snprintf(full, sizeof(full), "%s%s %02u:%02u %s", i ? "; " : "", r.name, r.hour, r.minute,
+               days);
+    }
     if (used + strlen(full) + 1 > len) return false;
     strcat(out, full);
     used += strlen(full);
@@ -270,7 +357,8 @@ bool validName(const char* name) {
 }
 
 bool validReminder(const Reminder& r) {
-  return validName(r.name) && r.days != 0 && r.hour < 24 && r.minute < 60;
+  return validName(r.name) && r.days != 0 && r.hour < 24 && r.minute < 60 &&
+         validDose(r.doseTenths, r.doseUnit);
 }
 
 bool setScheduleEntry(Schedule& s, int index, const Reminder& rIn) {
@@ -318,6 +406,86 @@ void remapStatus(const Schedule& oldSched, const uint32_t oldDay[kMaxReminders],
       }
     }
   }
+}
+
+bool validDose(uint16_t tenths, uint8_t unit) {
+  return tenths >= 1 && tenths <= kMaxDoseTenths && unit >= 1 && unit <= kDoseUnitCount;
+}
+
+const char* doseUnitName(uint8_t unit, bool plural) {
+  if (unit < 1 || unit > kDoseUnitCount) return "";
+  return plural ? kDoseWords[unit].plural : kDoseWords[unit].singular;
+}
+
+uint8_t doseUnitFromName(const char* token) {
+  if (!token) return 0;
+  char lower[16];
+  size_t n = 0;
+  for (; token[n] && n + 1 < sizeof(lower); ++n) {
+    lower[n] = static_cast<char>(tolower(static_cast<unsigned char>(token[n])));
+  }
+  if (token[n] != 0) return 0;
+  lower[n] = 0;
+  if (n == 0) return 0;
+  for (uint8_t u = 1; u <= kDoseUnitCount; ++u) {
+    if (strcmp(lower, kDoseWords[u].singular) == 0 || strcmp(lower, kDoseWords[u].plural) == 0) {
+      return u;
+    }
+  }
+  return 0;
+}
+
+void formatDoseAmount(uint16_t tenths, char* out, size_t len) {
+  if (!out || len == 0) return;
+  out[0] = 0;
+  if (tenths == 0) return;
+  const unsigned whole = tenths / 10;
+  const unsigned frac = tenths % 10;
+  if (frac == 0) snprintf(out, len, "%u", whole);
+  else snprintf(out, len, "%u.%u", whole, frac);
+}
+
+void formatDose(uint16_t tenths, uint8_t unit, char* out, size_t len) {
+  if (!out || len == 0) return;
+  out[0] = 0;
+  if (!validDose(tenths, unit)) return;
+  char amount[8];
+  formatDoseAmount(tenths, amount, sizeof(amount));
+  snprintf(out, len, "%s %s", amount, doseUnitName(unit, tenths != 10));
+}
+
+bool parseDose(const char* text, uint16_t& tenths, uint8_t& unit) {
+  if (!text) return false;
+  const char* p = text;
+  while (*p && isspace(static_cast<unsigned char>(*p))) ++p;
+  const char* aStart = p;
+  while (*p && !isspace(static_cast<unsigned char>(*p))) ++p;
+  const size_t aLen = static_cast<size_t>(p - aStart);
+  if (aLen == 0 || aLen >= 8) return false;
+  while (*p && isspace(static_cast<unsigned char>(*p))) ++p;
+  const char* uStart = p;
+  while (*p && !isspace(static_cast<unsigned char>(*p))) ++p;
+  const size_t uLen = static_cast<size_t>(p - uStart);
+  if (uLen == 0 || uLen >= 16) return false;
+  while (*p && isspace(static_cast<unsigned char>(*p))) ++p;
+  if (*p != 0) return false;
+  char aBuf[8];
+  char uBuf[16];
+  memcpy(aBuf, aStart, aLen);
+  aBuf[aLen] = 0;
+  memcpy(uBuf, uStart, uLen);
+  uBuf[uLen] = 0;
+  uint16_t t = 0;
+  if (!parseAmountToken(aBuf, t)) return false;
+  const uint8_t u = doseUnitFromName(uBuf);
+  if (u == 0) return false;
+  tenths = t;
+  unit = u;
+  return true;
+}
+
+bool parseDoseAmountDigits(const char* digits, uint16_t& tenths) {
+  return parseAmountToken(digits, tenths);
 }
 
 bool parseTimeDigits(const char digits[5], uint8_t& hour, uint8_t& minute) {
