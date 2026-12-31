@@ -30,6 +30,7 @@ struct Model {
   int todayPage = 0;  // 4 rows per page on the TODAY card
   uint32_t statusDay[kMaxReminders] = {0};
   uint8_t statusVal[kMaxReminders] = {0};
+  uint8_t volume = 0;  // 0 = 25%, 1 = 50%, 2 = 100%
 
   // On-device editor state.
   Screen screen = Screen::Main;
@@ -56,6 +57,7 @@ bool themeHit(int x, int y);
 bool calHit(int x, int y);
 bool medsHit(int x, int y);
 bool setupHit(int x, int y);
+bool volHit(int x, int y);
 bool takenHit(int x, int y);
 bool skipHit(int x, int y);
 // Row index (0..3) of the visible today page at (x, y), or -1.

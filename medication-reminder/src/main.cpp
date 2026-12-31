@@ -39,7 +39,14 @@ size_t g_serialLen = 0;
 bool g_deleteArmed = false;
 uint32_t g_deleteArmedUntil = 0;
 
-// Med alarm: triple beep every 30 s for up to 5 min; visual pulse always runs alongside.
+// Med alarm: triple beep, then a 5 s gap, repeated for up to 5 min; visual pulse always runs.
+// LEDC duty near 50% is the loudest AC square wave through the amp; 25/50/100% volume map
+// to duties whose fundamental amplitudes are about 0.25/0.5/1.0 of the maximum.
+constexpr uint8_t kVolDuty[3] = {21, 43, 128};
+constexpr uint8_t kVolPct[3] = {25, 50, 100};
+constexpr uint8_t kVolCount = 3;
+uint8_t g_volume = 0;
+
 ToneAlarm g_medAlarm;
 bool g_alarmKeyValid = false;
 int g_alarmKeyIdx = -1;
@@ -135,6 +142,7 @@ void refreshModel() {
   const int listPages = g_sched.count > 0 ? (g_sched.count + 7) / 8 : 1;
   if (g_model.listPage >= listPages) g_model.listPage = listPages - 1;
   if (g_model.listPage < 0) g_model.listPage = 0;
+  g_model.volume = g_volume < kVolCount ? g_volume : 0;
   g_model.deleteArmed = g_deleteArmed;
 }
 
@@ -218,14 +226,15 @@ void updateAlarm(uint32_t nowMs) {
     g_alarmEndLogged = false;
     g_medAlarm.start(nowMs);
     const Reminder& r = g_sched.items[g_model.next.index];
-    Serial.printf("[alarm] due: %s %02u:%02u - beep every 30 s, up to 5 min\n", r.name, r.hour,
-                  r.minute);
+    Serial.printf("[alarm] due: %s %02u:%02u - triple beep, 5 s gap, up to 5 min\n", r.name,
+                  r.hour, r.minute);
   }
 
   const bool tone = g_medAlarm.update(nowMs);
   if (tone && !g_toneSounding) {
-    cyd::toneOn();
+    cyd::toneOn(kVolDuty[g_volume < kVolCount ? g_volume : 0]);
     g_toneSounding = true;
+    Serial.println("[alarm] burst");
   } else if (!tone && g_toneSounding) {
     stopTone();
   }
@@ -640,6 +649,14 @@ void handleTap() {
         openSetup();
         return;
       }
+      if (medui::volHit(x, y)) {
+        g_volume = static_cast<uint8_t>((g_volume + 1) % kVolCount);
+        cyd::setNvsU8("medvol", g_volume);
+        cyd::suppressTouch(200);
+        refreshModel();
+        g_drawKey = "";
+        return;
+      }
       if (!g_model.haveClock || g_sched.count == 0) return;
       const int todayPages = g_model.todayCount > 0 ? (g_model.todayCount + 3) / 4 : 1;
       if (medui::todayPrevHit(x, y)) {
@@ -962,6 +979,12 @@ void setup() {
   loadSchedule();
   buildPortalFields();
   loadTaken();
+  g_volume = cyd::nvsU8("medvol", 0);
+  if (g_volume >= kVolCount) g_volume = 0;
+  AlarmConfig alarmCfg;
+  alarmCfg.repeatMs = 5000UL + 3UL * (alarmCfg.beepOnMs + alarmCfg.beepOffMs);
+  alarmCfg.maxMs = 300000UL;
+  g_medAlarm.configure(alarmCfg);
   refreshModel();
   medui::drawBoot("Medication Reminder", "Connecting to Wi-Fi...");
 

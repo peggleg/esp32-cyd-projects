@@ -12,6 +12,7 @@ namespace {
 TFT_eSPI* g_tft = nullptr;
 
 constexpr int BACK_X = 6, BACK_Y = 2, BACK_W = 74, BACK_H = 20;
+constexpr int VOL_X = 244, VOL_W = 68;
 constexpr int TODAY_PREV_X = 196, TODAY_PREV_Y = 123, TODAY_PREV_W = 22, TODAY_PREV_H = 14;
 constexpr int TODAY_NEXT_X = 290, TODAY_NEXT_Y = 123, TODAY_NEXT_W = 22, TODAY_NEXT_H = 14;
 constexpr int LIST_PREV_X = 164, LIST_PREV_Y = 208, LIST_PREV_W = 30, LIST_PREV_H = 24;
@@ -267,11 +268,16 @@ void drawMain(const Model& m) {
     }
   }
 
-  // Footer: MEDS + SETUP buttons, hint and disclaimer.
+  // Footer: MEDS + SETUP + volume buttons, hint and disclaimer.
   pill(MEDS_X, FOOT_Y, FOOT_W, FOOT_H, "MEDS", p.btn, p.btnLine, p.label, 2);
   pill(SETUP_X, FOOT_Y, FOOT_W, FOOT_H, "SETUP", p.btn, p.btnLine, p.label, 2);
+  static const uint8_t kVolPct[3] = {25, 50, 100};
+  const uint8_t vi = m.volume < 3 ? m.volume : 0;
+  char volBuf[16];
+  snprintf(volBuf, sizeof(volBuf), "VOL %u%%", kVolPct[vi]);
+  pill(VOL_X, FOOT_Y, VOL_W, FOOT_H, volBuf, p.btn, p.btnLine, p.label, 2);
   if (m.message[0]) text(m.message, 128, 213, 1, p.warn);
-  else text("Tap a dose to mark taken", 128, 213, 1, p.dim);
+  else text("Tap a dose to take", 128, 213, 1, p.dim);
   text("Reminder only - not a medical device", 8, 231, 1, p.faint);
 }
 
@@ -535,6 +541,9 @@ bool medsHit(int x, int y) {
 }
 bool setupHit(int x, int y) {
   return x >= SETUP_X && x < SETUP_X + FOOT_W && y >= FOOT_Y && y < FOOT_Y + FOOT_H;
+}
+bool volHit(int x, int y) {
+  return x >= VOL_X && x < VOL_X + VOL_W && y >= FOOT_Y && y < FOOT_Y + FOOT_H;
 }
 bool takenHit(int x, int y) {
   return x >= TAKEN_X && x < TAKEN_X + TAKEN_W && y >= TAKEN_Y && y < TAKEN_Y + TAKEN_H;

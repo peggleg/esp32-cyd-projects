@@ -36,7 +36,7 @@ panel), flashed at offset `0x0`:
   `medication-reminder-2.4.bin` at flash address `0x0` and click Program.
 - Command line: `esptool.py --chip esp32 --port COMx write_flash 0x0 medication-reminder-2.4.bin`
 
-SHA-256: `70f618e683ea7532096cf9912ffa923849440673faf7f8727b9cf3044fa3b668`
+SHA-256: `9e45b6e5da09677b51b60212efdcf58328a3aaea5d7437d43266969ba2d5c642`
 
 A 2.8" (ESP32-2432S028) image is not included yet.
 
@@ -74,9 +74,13 @@ calibration again; **DARK** / **LIGHT** switches theme.
 ### Alarm and optional speaker
 
 When a dose becomes due/overdue, the **DOSE DUE** card pulses red/white at about 2 Hz and a
-triple beep sounds every 30 seconds for up to 5 minutes, or until you tap **TAKEN** or
-**SKIP**. The visual pulse runs whether or not a speaker is connected; after the 5-minute
-window the card stays in its static red due state until handled.
+triple beep sounds, repeating after a 5-second gap, for up to 5 minutes, or until you tap
+**TAKEN** or **SKIP**. The visual pulse runs whether or not a speaker is connected; after
+the 5-minute window the card stays in its static red due state until handled.
+
+Tap **VOL** on the home screen to cycle the alarm volume between **25%**, **50%** and
+**100%** (default 25%). The setting is saved in flash and takes effect on the next beep.
+The volume button is on the home screen footer next to **MEDS** and **SETUP**.
 
 The speaker output is optional. Both CYD boards have a small amplifier on GPIO26 leading
 to a 2-pin speaker socket (labelled `P4`; 1.25 mm or PH2.0 depending on board revision —
