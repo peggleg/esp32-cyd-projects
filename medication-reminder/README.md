@@ -18,6 +18,14 @@ instructions.
 | --- | --- |
 | ![time](tools/preview/out_med_time.png) | ![days](tools/preview/out_med_days.png) |
 
+| List page 2 (24 entries) | List page 3 (full) | TODAY page 2 |
+| --- | --- | --- |
+| ![list page 2](tools/preview/out_med_list_page2.png) | ![list page 3](tools/preview/out_med_list_page3.png) | ![today page 2](tools/preview/out_med_today_page2.png) |
+
+| Dose picker | Amount keypad |
+| --- | --- |
+| ![dose](tools/preview/out_med_dose.png) | ![amount](tools/preview/out_med_amount.png) |
+
 ## Flash
 
 `medication-reminder-2.4.bin` is a merged 4 MB image for the 2.4" ESP32-024 CYD (ST7789
@@ -28,19 +36,21 @@ panel), flashed at offset `0x0`:
   `medication-reminder-2.4.bin` at flash address `0x0` and click Program.
 - Command line: `esptool.py --chip esp32 --port COMx write_flash 0x0 medication-reminder-2.4.bin`
 
-SHA-256: `1a4a7e2a5978044f731064592fc9cc571a062b9fa1334f19d5e4f00797056475`
+SHA-256: `70f618e683ea7532096cf9912ffa923849440673faf7f8727b9cf3044fa3b668`
 
 A 2.8" (ESP32-2432S028) image is not included yet.
 
 ## First boot and setup
 
 1. Touch calibration if needed (tap the corner arrows).
-2. Join the open Wi-Fi `CYD-Meds` and open `http://192.168.4.1`. Choose your 2.4 GHz
-   network and enter home latitude/longitude (used for the local time zone). The portal
-   also offers **8 optional medication slots**, each with name, time (`HH:MM`, 24-hour)
-   and days (`daily`, `weekdays`, `weekends`, or a 7-character Monday-to-Sunday mask using
-   letters and `-`, e.g. `MTW-F--` for Mon/Tue/Wed/Fri, `S-----S` for weekends). Leave the
-   rows blank if you prefer to add medications later on the device.
+2. Join the open Wi-Fi `Medication Reminder` and open `http://192.168.4.1`. Choose your
+   2.4 GHz network and enter home latitude/longitude (used for the local time zone). The
+   portal also offers **24 optional medication slots**, each with name, time (`HH:MM`,
+   24-hour), days (`daily`, `weekdays`, `weekends`, or a 7-character Monday-to-Sunday mask
+   using letters and `-`, e.g. `MTW-F--` for Mon/Tue/Wed/Fri, `S-----S` for weekends) and
+   dose (`2 tablets`, `5 ml`, etc.). Saved entries are shown and a **+ Add medication**
+   button reveals the next row, up to 24. Leave extra rows blank if you prefer to add
+   medications later on the device.
 3. The device syncs the clock over NTP and shows the next dose. Wi-Fi is only needed at
    boot for the clock; the schedule and today's TAKEN/SKIP marks are stored in flash.
 
@@ -50,10 +60,13 @@ calibration again; **DARK** / **LIGHT** switches theme.
 
 ## Using it
 
-- The top card shows the next dose: name, time, countdown, or "overdue" in red once due.
-  Tap **TAKEN** to record it, or **SKIP** when it is overdue. Both actions apply to today.
-- The **TODAY** card lists today's doses in time order with `UPCOMING`, `DUE`, `TAKEN` or
-  `SKIPPED`; tap a pending row to mark it taken.
+- The top card shows the next dose: name, dose (e.g. `2 tablets`) underneath, time, and
+  countdown, or "overdue" in red once due. Tap **TAKEN** to record it, or **SKIP** when it
+  is overdue. Both actions apply to today.
+- The **TODAY** card lists today's doses in time order, 4 per page with `<` / `>` and a
+  page number (e.g. `2/6`). Upcoming rows show the dose on the right (e.g. `2 tablets`);
+  past, taken and skipped rows show `DUE`, `TAKEN` or `SKIPPED`. Tap a pending row to mark
+  it taken.
 - When all of today's doses are done, the next dose rolls over to the next scheduled day.
 - Taken/skipped marks are kept per reminder and local calendar day, and survive restarts.
 - If the device is powered off or rebooting, no reminder is shown.
@@ -74,8 +87,10 @@ All alarm timing is non-blocking, so touch and redraws keep working while it bee
 
 ### Adding or changing medications on the device
 
-Tap **MEDS** on the home screen. The list shows every entry (name, time, days). Tap a row
-to edit it, or **+ ADD MEDICATION** to create one. The editor has three rows:
+Tap **MEDS** on the home screen. The list shows 8 entries per page (name, dose, time, days)
+with `<` / `>` paging and a page number (e.g. `2/3`). Tap a row to edit it, or
+**+ ADD MEDICATION** to create one (the list jumps to the new entry's page). The editor has
+four rows:
 
 - **Name** — opens an on-screen keyboard: A-Z/a-z, 0-9, space, `-`, `DEL`, `OK`; up to 21
   characters. It has a **SHIFT** key for upper/lower case: new entries start shifted (first
@@ -85,17 +100,27 @@ to edit it, or **+ ADD MEDICATION** to create one. The editor has three rows:
   `1230`) and tap `OK`; `OK` only accepts valid times.
 - **Days** — presets `Daily`, `Weekdays`, `Weekends`, plus individual Mon-Sun toggles;
   tap `DONE` to return.
+- **Dose** — starts blank (no default). Tap **AMOUNT** to type a number from `0.1` to
+  `99.9` (up to one decimal, e.g. `0.5`, `2`, `10`) and pick one of ten units:
+  `tablet`, `pill`, `capsule`, `ml`, `drop`, `spray`, `puff`, `sachet`, `patch`, `unit`.
+  The preview shows the wording that will be used: `1 tablet` / `2 tablets`,
+  `1 patch` / `2 patches`, `5 ml` (ml never changes), `0.5 tablets`; the singular is used
+  only for exactly 1. Tap **DONE** to return.
 
-**SAVE** stores the entry (and is disabled until the entry is valid); **DELETE** removes an
-existing entry after a second confirming tap. Back discards unsaved edits. Each row is one
-dose time, so a medicine taken twice a day uses two rows (same name, different times).
-Up to **8 dose entries** can be stored, shared with the portal fields. Taken/skipped marks
-are carried over for unchanged entries when you edit the schedule; a changed or new entry
-starts fresh for the day. Saving updates the same flash schedule the portal uses.
+**SAVE** stores the entry (and is disabled until name, time, days and dose are set);
+**DELETE** removes an existing entry after a second confirming tap. Back discards unsaved
+edits. Each row is one dose time, so a medicine taken twice a day uses two rows (same name,
+different times). Up to **24 dose entries** can be stored, shared with the portal fields.
+Entries saved by older firmware without a dose still load and show no dose; editing them
+requires choosing a dose before saving. Taken/skipped marks are carried over for unchanged
+entries when you edit the schedule; a changed or new entry starts fresh for the day. Saving
+updates the same flash schedule the portal uses.
 
-Serial debug (`115200` baud): `schedule <Name HH:MM days; ...>` replaces the schedule,
-`add <Name HH:MM days>` appends one entry, `delete N` removes entry N, `schedule` prints
-all entries, `taken N` / `skip N` mark entry N (1-based) for today.
+Serial debug (`115200` baud): `schedule <Name HH:MM days [dose]; ...>` replaces the
+schedule (dose optional for legacy entries), `add <Name HH:MM days dose>` appends one
+entry (dose required), `delete N` removes entry N, `schedule` prints all entries,
+`taken N` / `skip N` mark entry N (1-based) for today. Dose examples: `2 tablets`,
+`5 ml`, `0.5 tablets`.
 
 ## Data and credits
 
@@ -109,7 +134,7 @@ all entries, `taken N` / `skip N` mark entry N (1-based) for today.
 
 ```bash
 pio run -e esp32dev -t upload    # build and flash (2.4" CYD)
-pio test -e native               # 10 host tests (schedule, next dose, editor, status remap, alarm pattern, case)
+pio test -e native               # 14 host tests (schedule, next dose, editor, status remap, alarm, case, 24-slot round trip, dose units/parse/amount)
 ```
 
 Desktop preview renderer:

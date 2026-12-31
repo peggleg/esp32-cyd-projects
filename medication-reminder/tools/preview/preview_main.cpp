@@ -56,7 +56,32 @@ medui::Model makeModel(time_t now, bool light) {
   m.light = light;
   m.haveClock = true;
   m.now = now;
-  parseSchedule("Metformin 08:00 daily; Vitamin D 12:30 weekdays; Atorvastatin 20:00 daily", m.sched);
+  parseSchedule("Metformin 08:00 daily 2 tablets; Vitamin D 12:30 weekdays 1 capsule; Atorvastatin 20:00 daily 1 tablet", m.sched);
+  m.next = nextDose(m.sched, now, m.statusDay, m.statusVal);
+  m.todayCount = todaysDoses(m.sched, now, m.todayIdx, kMaxReminders);
+  return m;
+}
+
+// Full 24-entry schedule for paging previews: every 15 min from 08:00 to 13:45, daily.
+medui::Model makeManyModel(time_t now, bool light) {
+  medui::Model m;
+  m.light = light;
+  m.haveClock = true;
+  m.now = now;
+  for (int i = 0; i < kMaxReminders; ++i) {
+    Reminder r;
+    snprintf(r.name, sizeof(r.name), "Med %02d", i + 1);
+    r.hour = static_cast<uint8_t>(8 + (i * 15) / 60);
+    r.minute = static_cast<uint8_t>((i * 15) % 60);
+    r.days = 0x7F;
+    r.doseTenths = static_cast<uint16_t>(((i % 3) + 1) * 10);
+    r.doseUnit = static_cast<uint8_t>(DoseUnit::Tablet);
+    setScheduleEntry(m.sched, -1, r);
+  }
+  for (int i = 0; i < 4; ++i) {
+    m.statusDay[i] = 20261229;
+    m.statusVal[i] = 1;
+  }
   m.next = nextDose(m.sched, now, m.statusDay, m.statusVal);
   m.todayCount = todaysDoses(m.sched, now, m.todayIdx, kMaxReminders);
   return m;
@@ -110,6 +135,22 @@ int main() {
   medui::draw(m);
   savePng("tools/preview/out_med_list.png");
 
+  // 24 entries: list paging (2/3 and 3/3) and TODAY card paging (2/6).
+  const time_t manyNow = utc(2026, 12, 29, 9, 15);
+  m = makeManyModel(manyNow, true);
+  m.screen = medui::Screen::List;
+  m.listPage = 1;
+  medui::draw(m);
+  savePng("tools/preview/out_med_list_page2.png");
+  m.listPage = 2;
+  medui::draw(m);
+  savePng("tools/preview/out_med_list_page3.png");
+
+  m = makeManyModel(manyNow, true);
+  m.todayPage = 1;
+  medui::draw(m);
+  savePng("tools/preview/out_med_today_page2.png");
+
   m = makeModel(now, true);
   m.screen = medui::Screen::Edit;
   m.editIndex = 0;
@@ -147,5 +188,25 @@ int main() {
   m.draft.days = 0x1F;
   medui::draw(m);
   savePng("tools/preview/out_med_days.png");
+
+  // Dose picker and amount keypad.
+  m = makeModel(now, true);
+  m.screen = medui::Screen::Dose;
+  m.editIndex = -1;
+  m.draft = Reminder{};
+  snprintf(m.draft.name, sizeof(m.draft.name), "Metformin");
+  m.draft.doseTenths = 20;
+  m.draft.doseUnit = static_cast<uint8_t>(DoseUnit::Tablet);
+  medui::draw(m);
+  savePng("tools/preview/out_med_dose.png");
+
+  m = makeModel(now, true);
+  m.screen = medui::Screen::DoseAmount;
+  m.editIndex = -1;
+  m.draft = Reminder{};
+  snprintf(m.draft.name, sizeof(m.draft.name), "Metformin");
+  snprintf(m.doseDigits, sizeof(m.doseDigits), "2.5");
+  medui::draw(m);
+  savePng("tools/preview/out_med_amount.png");
   return 0;
 }

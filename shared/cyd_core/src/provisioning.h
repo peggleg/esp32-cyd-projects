@@ -25,6 +25,9 @@ struct PortalSpec {
   std::vector<PortalField> fields;
   // Called on portal save with values in the same order as `fields`.
   std::function<void(const std::vector<String>&)> saveFields;
+  // Optional raw HTML (style/script) injected into the portal page's <head>. WiFiManager
+  // stores the pointer, so keep the PortalSpec alive while the portal runs.
+  std::string headHtml;
 };
 
 // Home location in NVS. New firmware saves under "cyd"; "radar" is read as a fallback for
