@@ -20,16 +20,78 @@ ktui::Model g_model;
 String g_drawKey;
 String g_liveKey;
 
-// Kitchen alarm: triple beep every 30 s for up to 5 min after a timer finishes; visual
-// pulse at ~2 Hz always runs alongside it.
+// Kitchen alarm: triple beep, then a 5 s gap, repeated for up to 5 min after a timer
+// finishes; visual pulse at ~2 Hz always runs alongside it. LEDC duties 21/43/128 give
+// roughly 25/50/100% volume through the amp (max fundamental at ~50% duty).
+constexpr uint8_t kVolDuty[3] = {21, 43, 128};
+constexpr uint8_t kVolPct[3] = {25, 50, 100};
+constexpr uint8_t kVolCount = 3;
+uint8_t g_volume = 0;
+
 ToneAlarm g_alarm;
 bool g_toneSounding = false;
 bool g_alarmEndLogged = false;
+char g_serialLine[48];
+size_t g_serialLen = 0;
 
 void stopTone() {
   if (g_toneSounding) {
     cyd::toneOff();
     g_toneSounding = false;
+  }
+}
+
+void processSerialLine(const char* line) {
+  if (strcmp(line, "vol") == 0) {
+    Serial.printf("[vol] %u%%\n", kVolPct[g_volume < kVolCount ? g_volume : 0]);
+  } else if (strncmp(line, "vol ", 4) == 0) {
+    const int pct = atoi(line + 4);
+    int idx = -1;
+    for (int i = 0; i < kVolCount; ++i) {
+      if (kVolPct[i] == pct) idx = i;
+    }
+    if (idx >= 0) {
+      g_volume = static_cast<uint8_t>(idx);
+      cyd::setNvsU8("ktvol", g_volume);
+      g_model.volume = g_volume;
+      g_drawKey = "";
+      Serial.printf("[vol] set %u%%\n", kVolPct[g_volume]);
+    } else {
+      Serial.println("[vol] use 25, 50 or 100");
+    }
+  } else if (strncmp(line, "timer ", 6) == 0) {
+    int n = 0;
+    unsigned secs = 0;
+    if (sscanf(line + 6, "%d %u", &n, &secs) == 2 && n >= 1 && n <= 3 && secs > 0) {
+      TimerState& t = g_model.timers[n - 1];
+      timerClear(t);
+      const uint32_t nowMs = millis();
+      timerAdd(t, secs * 1000UL, nowMs);
+      timerToggle(t, nowMs);
+      Serial.printf("[timer] %d started for %us\n", n, secs);
+    } else {
+      Serial.println("[timer] syntax: timer <1-3> <seconds>");
+    }
+  } else if (strncmp(line, "clear ", 6) == 0) {
+    const int n = atoi(line + 6);
+    if (n >= 1 && n <= 3) {
+      timerClear(g_model.timers[n - 1]);
+      Serial.printf("[timer] %d cleared\n", n);
+    }
+  }
+}
+
+void pollSerial() {
+  while (Serial.available() > 0) {
+    const char c = static_cast<char>(Serial.read());
+    if (c == '\r') continue;
+    if (c == '\n') {
+      g_serialLine[g_serialLen] = 0;
+      if (g_serialLen > 0) processSerialLine(g_serialLine);
+      g_serialLen = 0;
+    } else if (g_serialLen + 1 < sizeof(g_serialLine)) {
+      g_serialLine[g_serialLen++] = c;
+    }
   }
 }
 
@@ -89,6 +151,14 @@ void handleTap() {
   }
 
   if (g_model.screen == ktui::Screen::Home) {
+    if (ktui::homeVolHit(x, y)) {
+      g_volume = static_cast<uint8_t>((g_volume + 1) % kVolCount);
+      cyd::setNvsU8("ktvol", g_volume);
+      g_model.volume = g_volume;
+      cyd::suppressTouch(200);
+      g_drawKey = "";
+      return;
+    }
     if (ktui::homeConvHit(x, y)) {
       g_model.convReturn = ktui::Screen::Home;
       g_model.screen = ktui::Screen::Converter;
@@ -219,6 +289,7 @@ void drawIfNeeded(bool force = false) {
   add("%d|%d|%d|%d|%d|%s|%s|%d", static_cast<int>(g_model.screen), g_model.selected,
       g_model.light ? 1 : 0, g_model.convCat, g_model.convSwap ? 1 : 0, g_model.customBuf,
       g_model.convInput, g_model.customUnit);
+  add("|%d", g_model.volume);
   add("|%lu|%lu|%lu", static_cast<unsigned long>(g_model.timers[0].totalMs),
       static_cast<unsigned long>(g_model.timers[1].totalMs),
       static_cast<unsigned long>(g_model.timers[2].totalMs));
@@ -255,12 +326,21 @@ void setup() {
   ktui::begin(&tft);
   g_model.light = cyd::isLight();
   g_model.screen = ktui::Screen::Home;
+  g_volume = cyd::nvsU8("ktvol", 0);
+  if (g_volume >= kVolCount) g_volume = 0;
+  g_model.volume = g_volume;
+  AlarmConfig alarmCfg;
+  alarmCfg.repeatMs = 5000UL + 3UL * (alarmCfg.beepOnMs + alarmCfg.beepOffMs);
+  alarmCfg.maxMs = 300000UL;
+  g_alarm.configure(alarmCfg);
   g_drawKey = "";
   drawIfNeeded(true);
-  Serial.printf("[boot] done, free heap %u\n", static_cast<unsigned>(ESP.getFreeHeap()));
+  Serial.printf("[boot] done, free heap %u, vol %u%%\n", static_cast<unsigned>(ESP.getFreeHeap()),
+                kVolPct[g_volume]);
 }
 
 void loop() {
+  pollSerial();
   handleTap();
   const uint32_t nowMs = millis();
   bool newFinish = false;
@@ -278,7 +358,7 @@ void loop() {
   if (newFinish) {
     g_alarm.start(nowMs);
     g_alarmEndLogged = false;
-    Serial.println("[alarm] timer finished - beep every 30 s, up to 5 min");
+    Serial.println("[alarm] timer finished - triple beep, 5 s gap, up to 5 min");
   }
   if (!anyFinished) {
     g_alarm.stop();
@@ -289,8 +369,9 @@ void loop() {
   } else {
     const bool tone = g_alarm.update(nowMs);
     if (tone && !g_toneSounding) {
-      cyd::toneOn();
+      cyd::toneOn(kVolDuty[g_volume < kVolCount ? g_volume : 0]);
       g_toneSounding = true;
+      Serial.println("[alarm] beep");
     } else if (!tone && g_toneSounding) {
       stopTone();
     }

@@ -28,6 +28,7 @@ struct Model {
   char convInput[8] = "0";
   bool alarmActive = false;
   bool alarmPhase = false;
+  uint8_t volume = 0;  // 0 = 25%, 1 = 50%, 2 = 100%
 };
 
 enum class TimerAct {
@@ -45,6 +46,7 @@ bool themeHit(int x, int y);
 bool calHit(int x, int y);
 bool backHit(int x, int y);
 bool homeConvHit(int x, int y);
+bool homeVolHit(int x, int y);
 int homeCardHit(int x, int y);
 TimerAct timerHit(int x, int y);
 bool customUnitHit(int x, int y);

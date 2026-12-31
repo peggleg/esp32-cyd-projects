@@ -15,6 +15,7 @@ TFT_eSPI* g_tft = nullptr;
 
 constexpr int BACK_X = 6, BACK_Y = 2, BACK_W = 74, BACK_H = 20;
 constexpr int HOME_CONV_X = 214, HOME_CONV_Y = 3, HOME_CONV_W = 48, HOME_CONV_H = 18;
+constexpr int HOME_VOL_X = 238, HOME_VOL_Y = 214, HOME_VOL_W = 74, HOME_VOL_H = 22;
 
 void text(const char* s, int x, int y, uint8_t font, uint16_t color, uint8_t datum = TL_DATUM) {
   g_tft->setTextFont(font);
@@ -224,7 +225,12 @@ void drawHome(const Model& m) {
     text(state, 18, y + 29, 1, sc);
     drawHomeTimerLive(m, i);
   }
-  text("Tap a timer to set, start or pause it", 8, 228, 1, p.faint);
+  static const uint8_t kVolPct[3] = {25, 50, 100};
+  const uint8_t vi = m.volume < 3 ? m.volume : 0;
+  char volBuf[16];
+  snprintf(volBuf, sizeof(volBuf), "VOL %u%%", kVolPct[vi]);
+  pill(HOME_VOL_X, HOME_VOL_Y, HOME_VOL_W, HOME_VOL_H, volBuf, p.btn, p.btnLine, p.label, 2);
+  text("Tap a timer to set or start", 8, 228, 1, p.faint);
 }
 
 void drawTimer(const Model& m) {
@@ -323,6 +329,10 @@ bool backHit(int x, int y) { return x >= BACK_X && x < BACK_X + BACK_W && y >= B
 bool homeConvHit(int x, int y) {
   return x >= HOME_CONV_X && x < HOME_CONV_X + HOME_CONV_W && y >= HOME_CONV_Y &&
          y < HOME_CONV_Y + HOME_CONV_H;
+}
+bool homeVolHit(int x, int y) {
+  return x >= HOME_VOL_X && x < HOME_VOL_X + HOME_VOL_W && y >= HOME_VOL_Y &&
+         y < HOME_VOL_Y + HOME_VOL_H;
 }
 int homeCardHit(int x, int y) {
   if (x < 8 || x >= W - 8) return -1;

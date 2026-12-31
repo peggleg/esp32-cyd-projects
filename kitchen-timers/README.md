@@ -21,7 +21,7 @@ flashed at offset `0x0`:
   `kitchen-timers-2.4.bin` at flash address `0x0` and click Program.
 - Command line: `esptool.py --chip esp32 --port COMx write_flash 0x0 kitchen-timers-2.4.bin`
 
-SHA-256: `d4d43555ba997f82143d09c646687a84bc0d27ba902a81483848b834aa2ac4af`
+SHA-256: `ea8675b1407b6464ea64f2cd8527bdc9c82d251c81601f7b471124aedfe847f0`
 
 A 2.8" (ESP32-2432S028) image is not included yet.
 
@@ -44,11 +44,15 @@ A 2.8" (ESP32-2432S028) image is not included yet.
 ### Alarm and optional speaker
 
 When a timer finishes, the finished card and `TIME'S UP` / `STOP ALARM` pulse at about 2 Hz
-and a triple beep sounds every 30 seconds for up to 5 minutes, or until you tap **STOP
-ALARM** / **CLEAR** (adding time clears the finished state too). If another timer finishes
-while the alarm is running, the 5-minute window restarts and it beeps immediately. After the
-5-minute window the card stays in its static red `TIME'S UP` state until stopped. The
-visual pulse runs whether or not a speaker is connected.
+and a triple beep sounds, repeating after a 5-second gap, for up to 5 minutes, or until you
+tap **STOP ALARM** / **CLEAR** (adding time clears the finished state too). If another timer
+finishes while the alarm is running, the 5-minute window restarts and it beeps immediately.
+After the 5-minute window the card stays in its static red `TIME'S UP` state until stopped.
+The visual pulse runs whether or not a speaker is connected.
+
+Tap **VOL** in the bottom-right of the home screen to cycle the alarm volume between
+**25%**, **50%** and **100%** (default 25%). The setting is saved in flash and takes effect
+on the next beep.
 
 The speaker output is optional. Both CYD boards have a small amplifier on GPIO26 leading
 to a 2-pin speaker socket (labelled `P4`; 1.25 mm or PH2.0 depending on board revision —
@@ -59,8 +63,12 @@ All alarm timing is non-blocking, so touch and countdowns keep working while it 
 
 Touch calibration runs on first boot (tap the four corner arrows). Tap **CAL** in the top
 bar on any screen to run the calibration again. Timers are kept in RAM and reset if the
-board loses power or is restarted; the theme choice persists in flash. No personal data or
-network access is involved.
+board loses power or is restarted; the theme choice and alarm volume persist in flash. No
+personal data or network access is involved.
+
+Serial debug (`115200` baud): `timer <1-3> <seconds>` starts a timer for the test (e.g.
+`timer 1 5`), `clear <1-3>` stops it, and `vol` prints the current volume while `vol 25`,
+`vol 50` or `vol 100` sets it.
 
 ## Build and test
 
