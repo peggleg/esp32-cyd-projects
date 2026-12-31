@@ -36,7 +36,7 @@ panel), flashed at offset `0x0`:
   `medication-reminder-2.4.bin` at flash address `0x0` and click Program.
 - Command line: `esptool.py --chip esp32 --port COMx write_flash 0x0 medication-reminder-2.4.bin`
 
-SHA-256: `9e45b6e5da09677b51b60212efdcf58328a3aaea5d7437d43266969ba2d5c642`
+SHA-256: `49de1c8b5c61568ca2baca19ef5f101e087749a8a6762fb2b7a9084e1eb88ad7`
 
 A 2.8" (ESP32-2432S028) image is not included yet.
 

@@ -234,7 +234,7 @@ void updateAlarm(uint32_t nowMs) {
   if (tone && !g_toneSounding) {
     cyd::toneOn(kVolDuty[g_volume < kVolCount ? g_volume : 0]);
     g_toneSounding = true;
-    Serial.println("[alarm] burst");
+    Serial.println("[alarm] beep");
   } else if (!tone && g_toneSounding) {
     stopTone();
   }
